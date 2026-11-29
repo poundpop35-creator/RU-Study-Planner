@@ -11,6 +11,13 @@ export function notebookHistory(limit=40){
   bytes+=item.bytes;undo.push(item);redo.length=0;
   while(undo.length>limit||(undo.length>1&&bytes>4000000))bytes-=undo.shift().bytes;
  }
+ function recordMove(before,after,index){
+  // Objects are immutable during moves. Keep shared references rather than
+  // allocating two serialized copies of every stroke on each drag.
+  const item={move:true,before,after,index,whole:false,bytes:128+16*(before.objects.length+after.objects.length)};
+  undo.push(item);bytes+=item.bytes;redo.length=0;
+  while(undo.length>limit||(undo.length>1&&bytes>4000000))bytes-=undo.shift().bytes;
+ }
  function recordAppends(before,after,index){
   const n=before.objects.length,m=after.objects.length;
   if(m===n)return same(before,after);
@@ -33,8 +40,8 @@ export function notebookHistory(limit=40){
  function apply(pages,back,save){
   const from=back?undo:redo,to=back?redo:undo,item=from.at(-1);if(!item)return;
   const snap=(count,height)=>({...item.page,...(item.page.height===undefined?{}:{height}),objects:item.page.objects.slice(0,count)});
-  const expected=item.append?snap(back?item.count:item.count-1,back?item.height:item.oldHeight):JSON.parse(back?item.afterJSON:item.beforeJSON);
-  const newPage=item.append?snap(back?item.count-1:item.count,back?item.oldHeight:item.height):JSON.parse(back?item.beforeJSON:item.afterJSON);
+  const expected=item.move?(back?item.after:item.before):item.append?snap(back?item.count:item.count-1,back?item.height:item.oldHeight):JSON.parse(back?item.afterJSON:item.beforeJSON);
+  const newPage=item.move?(back?item.before:item.after):item.append?snap(back?item.count-1:item.count,back?item.oldHeight:item.height):JSON.parse(back?item.beforeJSON:item.afterJSON);
   if(item.whole){
    if(!same(pages,expected.pages))throw Error('สมุดเปลี่ยนไปแล้ว จึงไม่ย้อนทับข้อมูลใหม่');
    if(save(structuredClone(newPage.pages),newPage.pages[0].id,newPage.version)){
@@ -53,6 +60,6 @@ export function notebookHistory(limit=40){
   if(!save(next,focus))return;
   from.pop();to.push(item);bytes+=(back?-1:1)*item.bytes;
  }
- return {record,recordAppends,apply,clear(){undo.length=0;redo.length=0;bytes=0;},
+ return {record,recordMove,recordAppends,apply,clear(){undo.length=0;redo.length=0;bytes=0;},
   get canUndo(){return undo.length>0},get canRedo(){return redo.length>0}};
 }
