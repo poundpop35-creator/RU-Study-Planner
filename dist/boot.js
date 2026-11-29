@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261129-fastink'); }
+try { await import('./app.js?v=20261129-smooth-nib'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();

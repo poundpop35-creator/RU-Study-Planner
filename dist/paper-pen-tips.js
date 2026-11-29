@@ -16,6 +16,17 @@ const r=n=>Math.round(n*100)/100;
 const xy=p=>r(p[0])+','+r(p[1]);
 const path=ps=>ps.map((p,i)=>(i?'L':'M')+xy(p)).join(' ');
 const polygon=ps=>path(ps)+' Z';
+// A handwriting nib follows its centerline instead of making a filled
+// outline that can fold over itself on tiny loops and sharp Thai characters.
+// Keep the original samples; smooth only the displayed curve.
+export function smoothInkPath(points){
+ if(!points.length)return '';
+ if(points.length<=2)return path(points);
+ const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+ let d='M'+xy(points[0])+' L'+xy(mid(points[0],points[1]));
+ for(let i=1;i<points.length-1;i++)d+=' Q'+xy(points[i])+' '+xy(mid(points[i],points[i+1]));
+ return d+' L'+xy(points.at(-1));
+}
 // Rounded quadratic outline avoids angular spikes on small handwriting.
 function roundedPolygon(ps){
  if(ps.length<5)return polygon(ps);
@@ -38,6 +49,10 @@ export function renderTipStroke(o,points){
   // Use the same winding for all components; overlap must never punch holes.
   const d=chiselPath(points,w);
   body='<path d="'+d+'" fill="'+c+'"/>';
+ }else if(o.tip==='fine'){
+  // Fixed nominal width for the everyday pen; use the brush for expressive
+  // pressure variation. Round caps and joins never create spiky polygons.
+  body=points.length===1?'<circle cx="'+r(points[0][0])+'" cy="'+r(points[0][1])+'" r="'+w/2+'" fill="'+c+'"/>':'<path d="'+smoothInkPath(points)+'" fill="none" stroke="'+c+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round"/>';
  }else if(o.tip==='marker'){
   body=points.length===1?'<circle cx="'+r(points[0][0])+'" cy="'+r(points[0][1])+'" r="'+w/2+'" fill="'+c+'"/>':'<path d="'+path(points)+'" fill="none" stroke="'+c+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round"/>';
  }else if(o.tip==='pencil'){
