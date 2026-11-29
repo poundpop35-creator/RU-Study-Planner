@@ -1,5 +1,6 @@
+import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261129-local-first';
 import {protectsNote} from './course-notebook.js?v=20261125-canonicalpdf';
-import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261124-tips';
+import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261129-local-first';
 import {accountClient,lookupAccount,sessionKey} from './notebook-account.js';
 import {createPersonalClient,personalKey} from './personal-client.js?v=20261124-documents20';
 import {supabaseConfig as config} from './supabase-config.js?v=20261027c';
@@ -19,7 +20,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  let membership={},migrationWarning='';
  let scope='guest',user=null,client=null,revision=0,dirty=false,conflict=false,timer,poll,busy=false,epoch=0,edit=0,locked=false,initialized=false,hydrated=false,disposed=false;
  let status='กำลังเชื่อมต่อพื้นที่เรียน…',phase='loading',lastSync='',providers={},cacheWarning='',payload=empty(),subscription;
- const uploaded=new Set(),removeListeners=[];let autoSyncGuard=null;
+ const uploaded=new Set(),removeListeners=[],work=createWorkspaceWorker();let autoSyncGuard=null;
  const canAutoSync=()=>!autoSyncGuard||autoSyncGuard();
  function notify(){onStatus(api.info());}
  function setStatus(text,state){status=text;phase=state;notify();}
@@ -59,15 +60,18 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
    }else if(revision>0){locked=true;throw Error('ไม่พบข้อมูลบัญชีที่เคยบันทึกใน Supabase หยุดการเขียนทับเพื่อรักษาข้อมูลเดิม');}
    hydrated=true;
    if(dirty){
-    const snapshot=clone(payload),savedEdit=edit;assertCapacity(snapshot);
-    for(const id of referencedImages(snapshot.notebook)){
+    const savedEdit=edit,expectedRevision=revision,source=payload;let prepared=null,snapshot=null;
+    if(client.rpcPrepared){try{prepared=await work.prepare(source,expectedRevision);}catch{}if(ticket!==epoch)return;}
+    if(!prepared){snapshot=clone(source);assertCapacity(snapshot);}
+    if(!force&&!canAutoSync()){setStatus('เก็บงานแล้ว · รอจังหวะพักเพื่อซิงก์','pending');return;}
+    for(const id of prepared?prepared.images:referencedImages(snapshot.notebook)){
      if(uploaded.has(id))continue;
      let blob;try{blob=await imageStore.get(scope,id);}catch{}
      if(ticket!==epoch)return;
      if(!blob)throw Error('รูปบางรูปยังส่งเข้า Supabase ไม่ครบ กรุณาเปิดเครื่องเดิมแล้วซิงก์อีกครั้ง');
      await upload(id,blob,uid);if(ticket!==epoch)return;uploaded.add(id);
     }
-    const {data,error}=await client.rpc('ru_study_save_workspace',{expected_revision:revision,new_payload:snapshot});if(error)throw error;if(ticket!==epoch)return;
+    const {data,error}=await (prepared?client.rpcPrepared(prepared.body):client.rpc('ru_study_save_workspace',{expected_revision:expectedRevision,new_payload:snapshot}));if(error)throw error;if(ticket!==epoch)return;
     revision=data.revision;lastSync=data.updated_at;dirty=edit!==savedEdit;persist();
    }
    setStatus(dirty?'กำลังรอบันทึกใน Supabase…':lastSync?'บันทึกใน Supabase แล้ว':'เชื่อมต่อ Supabase แล้ว',dirty?'pending':'saved');
@@ -117,9 +121,10 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   payload=next;changed();onProgress(payload.progress);onChange();await api.flush();
  }
  const api={
-  dispose(){disposed=true;clearTimeout(timer);clearInterval(poll);epoch++;subscription?.unsubscribe();removeListeners.forEach(fn=>fn());},
+  dispose(){work.dispose();disposed=true;clearTimeout(timer);clearInterval(poll);epoch++;subscription?.unsubscribe();removeListeners.forEach(fn=>fn());},
   info:()=>({scope,user,shared:!!client?.shared,accountEmail:membership.email,linked:!!membership.key,status,phase,lastSync,dirty,busy,conflict,locked,personal:!!client?.personal,providers,ready:!!client,initialized,hydrated,canEdit:!!user&&hydrated&&!locked,cacheWarning:migrationWarning||(client?.access?.().remembered===false?'เครื่องนี้จำลิงก์ส่วนตัวไม่ได้ กรุณาคัดลอกลิงก์ในเมนูข้อมูลไว้ก่อนปิดแอป':cacheWarning)}),
   access:()=>client?.access?.()||null,
+  mirrorJournal(key,value){work.journal(key,value).catch(()=>{});},
   setAutoSyncGuard(fn){autoSyncGuard=fn;return ()=>{if(autoSyncGuard===fn){autoSyncGuard=null;if(dirty)schedule();}};},
   notebook:()=>payload.notebook,
   snapshot:()=>clone(payload),
