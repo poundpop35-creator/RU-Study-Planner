@@ -1,6 +1,7 @@
+import {createPaperDrawCache} from './paper-draw-cache.js?v=20261129';
 import {PEN_TIPS,tipSettings,validTip} from './paper-pen-tips.js?v=20261124-tips';
 import {paperColors} from './paper-colors.js?v=20261124-seven-colors';
-import {notebookHistory} from './paper-page-history.js';
+import {notebookHistory} from './paper-page-history.js?v=20261129-history';
 import {confirmNoteDelete} from './note-delete-dialog.js?v=20261118-edit2';
 import {PAGE_W,PAGE_H,MAX_CANVAS_HEIGHT,pageHeight,continuousContentHeight,toContinuousPaper,toPagedPaper,emptyPage,uid,paperFor,imageLink,validatePaper,strokeObject,bounds,contains,inPolygon,strokeHit,pageHistory,copy,mergePaper,penWidth,highlightWidth,PEN_WIDTH_PRESETS,HIGHLIGHT_WIDTH_PRESETS,expandSelection,selectionGroupState,changeObjectGroups,cloneGroupedObjects,scaleGroupObject} from './paper-core.js?v=20261124-tips';
 import {printBoundaryGuides,pageSVG,printableSheets,objectSVG,esc} from './paper-render.js?v=20261124-tips';
@@ -62,6 +63,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  try{if(localStorage.getItem(pagesKey)==='1')root.classList.add('pages-open');}catch{/* default collapsed */}
  // Default new typed text to 16 pt on each note-opening session.
  const $=s=>root.querySelector(s),svg=$('#paper-svg'),sheet=$('#paper-sheet'),wrap=$('#paper-wrap'),viewport=$('#paper-viewport'),textarea=$('#paper-text-input');
+ const drawCache=createPaperDrawCache(svg);
  const bind=(el,type,fn,opts)=>{el.addEventListener(type,fn,opts);events.push(()=>el.removeEventListener(type,fn,opts));};
  const printButton=document.createElement('button');
  printButton.type='button';printButton.textContent='พิมพ์ / PDF หน้าเดียว';printButton.dataset.paper='print-pages';
@@ -235,20 +237,20 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
      ?p.objects.map(o=>o.id===editing.id?preview:o):[...p.objects,preview];
    content=pageSVG({...p,objects},images,'paper-lines',renderHeight,canvasWidth());
   }else if(editing)content=pageSVG({...p,objects:p.objects.filter(o=>o.id!==editing.id)},images,'paper-lines',renderHeight,canvasWidth());
-  if(gesture?.kind==='shape'&&gesture.object)content+=objectSVG(gesture.object);
   const visible=gesture?.preview||p.objects;
   if(gesture?.preview)content=pageSVG({...p,objects:visible},images,'paper-lines',renderHeight,canvasWidth());
+  let decorations=gesture?.kind==='shape'&&gesture.object?objectSVG(gesture.object):'';
   const chosen=visible.filter(o=>selected.has(o.id)),box=bounds(chosen);
   const groupState=selectionGroupState(visible,selected);
-  if(chosen.length>1&&!groupState.single)for(const o of chosen)content+=`<rect x="${o.x-2}" y="${o.y-2}" width="${o.w+4}" height="${o.h+4}" fill="none" stroke="#7590fc" stroke-width="1" pointer-events="none"/>`;
+  if(chosen.length>1&&chosen.length<=150&&!groupState.single)for(const o of chosen)decorations+=`<rect x="${o.x-2}" y="${o.y-2}" width="${o.w+4}" height="${o.h+4}" fill="none" stroke="#7590fc" stroke-width="1" pointer-events="none"/>`;
   const singleImage=selected.size===1&&visible.find(o=>selected.has(o.id)&&o.type==="image");
    const singleShape=selected.size===1&&visible.find(o=>selected.has(o.id)&&o.type==="shape");
    const singleTable=selected.size===1&&visible.find(o=>selected.has(o.id)&&o.type==='table');
-  if(box&&!editing)content+=`<rect x="${box.x-6}" y="${box.y-6}" width="${box.w+12}" height="${box.h+12}" fill="none" stroke="#3155d9" stroke-width="2" stroke-dasharray="7 5"/>${singleImage||singleShape?imageHandles(box,scale):`<rect data-resize="true" x="${box.x+box.w-9}" y="${box.y+box.h-9}" width="18" height="18" rx="4" fill="#3155d9"/>`}`;
-  if(showA4)content+=printBoundaryGuides(renderHeight,canvasWidth());
-  content+=rulerSVG(ruler);
-  if(gesture?.kind==='lasso')content+=`<path d="${gesture.points.map((p,i)=>(i?'L':'M')+p.x+' '+p.y).join(' ')}" fill="#3155d910" stroke="#3155d9" stroke-width="2" stroke-dasharray="6 4"/>`;
-  svg.innerHTML=content;tableUI.sync(!multiSelect&&['select','text'].includes(tool)&&!gesture&&singleTable);svg.dataset.tool=tool;root.dataset.paperTool=tool;
+  if(box&&!editing)decorations+=`<rect x="${box.x-6}" y="${box.y-6}" width="${box.w+12}" height="${box.h+12}" fill="none" stroke="#3155d9" stroke-width="2" stroke-dasharray="7 5"/>${singleImage||singleShape?imageHandles(box,scale):`<rect data-resize="true" x="${box.x+box.w-9}" y="${box.y+box.h-9}" width="18" height="18" rx="4" fill="#3155d9"/>`}`;
+  if(showA4)decorations+=printBoundaryGuides(renderHeight,canvasWidth());
+  decorations+=rulerSVG(ruler);
+  if(gesture?.kind==='lasso')decorations+=`<path d="${gesture.points.map((p,i)=>(i?'L':'M')+p.x+' '+p.y).join(' ')}" fill="#3155d910" stroke="#3155d9" stroke-width="2" stroke-dasharray="6 4"/>`;
+  drawCache.render(content,decorations);tableUI.sync(!multiSelect&&['select','text'].includes(tool)&&!gesture&&singleTable);svg.dataset.tool=tool;root.dataset.paperTool=tool;
   updateContextToolBar();
   const continuous=model.version===2;
   root.dataset.paperContinuous=continuous?'true':'false';
@@ -2352,8 +2354,15 @@ bind(rich,'keyup',()=>{
    }
    if(['layer-front','layer-back','layer-up','layer-down'].includes(action)){reorderSelection(action);return;}
    if(action==='group'||action==='ungroup'){
+    if(gesture||editing||pointers.size){say('ยกปากกาหรือจบการแก้ข้อความก่อนจัดกลุ่ม',true);return;}
+    if(unsaved){say('มีงานค้าง กรุณาบันทึกหรือสำรองก่อนจัดกลุ่ม',true);return;}
     const state=selectionGroupState(page().objects,selected);if(action==='group'?!state.canGroup:!state.canUngroup)return;
-    if(change(p=>{p.objects=changeObjectGroups(p.objects,selected,action==='group'?uid():null);})){multiSelect=false;say(action==='group'?'จัดกลุ่มแล้ว · คลิกชิ้นใดก็เลือกทั้งกลุ่ม':'ยกเลิกกลุ่มแล้ว · เลือกแต่ละชิ้นได้');draw();}return;
+    stopEdgeScroll();cancelSmartTimer();
+    const wasMulti=multiSelect;multiSelect=false;
+    if(change(p=>{p.objects=changeObjectGroups(p.objects,selected,action==='group'?uid():null);})){
+     say(action==='group'?'จัดกลุ่มแล้ว · คลิกชิ้นใดก็เลือกทั้งกลุ่ม':'ยกเลิกกลุ่มแล้ว · เลือกแต่ละชิ้นได้');
+    }else{multiSelect=wasMulti;draw();}
+    return;
    }
    if(action==='delete-object'){change(p=>{p.objects=p.objects.filter(o=>!selected.has(o.id));});selected.clear();draw();}
    if(action==='duplicate'){const ids=[];change(p=>{const objects=cloneGroupedObjects(p.objects.filter(o=>selected.has(o.id)),24,24);ids.push(...objects.map(o=>o.id));p.objects.push(...objects);});selected=new Set(ids);draw();}

@@ -4,14 +4,15 @@ export function notebookHistory(limit=40){
  const undo=[],redo=[];let bytes=0;
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
  function record(before,after,index,whole=false){
-  if(same(before,after))return;
-  const item={before:structuredClone(before),after:structuredClone(after),index,whole};
-  item.bytes=JSON.stringify(item).length;bytes+=item.bytes;undo.push(item);redo.length=0;
+  const beforeJSON=JSON.stringify(before),afterJSON=JSON.stringify(after);
+  if(beforeJSON===afterJSON)return;
+  const item={beforeJSON,afterJSON,index,whole,bytes:beforeJSON.length+afterJSON.length+64};
+  bytes+=item.bytes;undo.push(item);redo.length=0;
   while(undo.length>limit||(undo.length>1&&bytes>4000000))bytes-=undo.shift().bytes;
  }
  function apply(pages,back,save){
   const from=back?undo:redo,to=back?redo:undo,item=from.at(-1);if(!item)return;
-  const expected=back?item.after:item.before,newPage=back?item.before:item.after;
+  const expected=JSON.parse(back?item.afterJSON:item.beforeJSON),newPage=JSON.parse(back?item.beforeJSON:item.afterJSON);
   if(item.whole){
    if(!same(pages,expected.pages))throw Error('สมุดเปลี่ยนไปแล้ว จึงไม่ย้อนทับข้อมูลใหม่');
    if(save(structuredClone(newPage.pages),newPage.pages[0].id,newPage.version)){
