@@ -1674,6 +1674,10 @@ bind(rich,'keyup',()=>{
  const closeCanvasMenu=()=>{canvasMenu.hidden=true;};
  function showCanvasMenu(event){
   if(!event.target.closest('#paper-sheet'))return;
+  // Pen/touch long presses are navigation or ink, never a canvas menu.
+  if(!editing&&event.button!==2&&(inkTools.has(tool)||event.pointerType==='pen'||event.pointerType==='touch')){
+   event.preventDefault();return;
+  }
   // Text with a highlighted range uses the existing rich-text mini toolbar;
   // a new right-click elsewhere must replace it, not fall through to Safari.
   if(!wordMenu.hidden&&event.target.closest('#paper-text-input,#paper-rich-editor'))return;
@@ -1752,7 +1756,7 @@ bind(rich,'keyup',()=>{
   const previous=navigationTouches.get(e.pointerId);
   navigationTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});
   const next=[...navigationTouches.values()];
-  if(next.length===2){
+  if(next.length===2&&!palmGuard){
    const distance=a=>Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
    const r=viewport.getBoundingClientRect();
    if(!gesture&&distance(old)>0)zoomAt(zoom*distance(next)/distance(old),(next[0].x+next[1].x)/2-r.left,(next[0].y+next[1].y)/2-r.top);
@@ -1761,11 +1765,24 @@ bind(rich,'keyup',()=>{
   if(dragPointer&&gesture?.kind==='move')pointerMove(dragPointer);
  }
  function pointerDown(e){
+  if(e.pointerType==='pen'&&gesture?.fingerObject){e.preventDefault();return;}
   if(e.pointerType==='pen'&&finger){finger=false;syncInputControls();}
   if(e.pointerType==='touch'&&!finger&&tool!=='text'){
    e.preventDefault();
    // Large contacts are likely a resting palm; small contacts can navigate.
-   if(palmGuard&&Math.max(e.width||0,e.height||0)>45)return;
+   if(palmGuard&&Math.min(e.width||0,e.height||0)>90)return;
+   if(tool==='pen'&&!gesture&&!navigationTouches.size&&!pointers.size&&svg.contains(e.target)&&!unsaved){
+    const start=point(e);
+    const hit=[...page().objects].reverse().find(o=>
+     (o.type==='text'||o.type==='image')&&contains(start,o,0));
+    if(hit){
+     try{writable();}catch(err){say(err.message,true);return;}
+     selected=selectIds([hit.id]);
+     gesture={kind:'move',fingerObject:true,start,before:copy(page().objects)};
+     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,pointerType:'touch'});
+     svg.setPointerCapture(e.pointerId);draw();return;
+    }
+   }
    navigationTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});
    svg.setPointerCapture(e.pointerId);return;
   }
@@ -2030,7 +2047,22 @@ bind(rich,'keyup',()=>{
    if(file)openNoteFile(file,space).catch(err=>say(err.message,true));else say('ไฟล์แนบนี้ถูกลบแล้ว',true);
   }
  });
- bind(svg,'pointerdown',pointerDown);bind(svg,'pointermove',pointerMove);bind(svg,'pointerup',pointerUp);bind(svg,'pointercancel',pointerUp);
+ // Capture navigation on the entire viewport, including margins around the sheet.
+ bind(viewport,'pointerdown',e=>{
+  if(e.pointerType==='touch'&&!finger&&!editing&&tool!=='text'){
+   pointerDown(e);e.stopPropagation();
+  }
+ },true);
+ // Safari also needs cancellation of native Touch Events to suppress selection
+ // and Quick Note callouts. Keep normal selection in actual text editors.
+ const guardNativeTouch=e=>{
+  if(editing||tool==='text'||e.target.closest('button,a,input,textarea,select,[contenteditable="true"]'))return;
+  if(e.cancelable)e.preventDefault();
+ };
+ bind(viewport,'touchstart',guardNativeTouch,{passive:false});
+ bind(viewport,'touchmove',guardNativeTouch,{passive:false});
+ bind(svg,'pointerdown',pointerDown);
+ bind(viewport,'pointermove',pointerMove);bind(viewport,'pointerup',pointerUp);bind(viewport,'pointercancel',pointerUp);
  bind(svg,'lostpointercapture',e=>{navigationTouches.delete(e.pointerId);if(dragPointer?.pointerId===e.pointerId)stopEdgeScroll();if(pointers.delete(e.pointerId)){cancelSmartTimer();gesture=null;scheduleDraw();}});
  function editFromDesktopDoubleClick(e){
    if(editing||!['select','text','hand'].includes(tool))return false;

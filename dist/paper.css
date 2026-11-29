@@ -1749,3 +1749,18 @@ dialog.photo-crop{width:min(640px,96vw);padding:0;border:none;background:#14171d
  }
  .paper-app .paper-menu[open]>div button{min-height:44px;font-size:14px;white-space:normal;overflow-wrap:anywhere}
 }
+
+/* Prevent iPad native selection/callouts on the full notebook surface. */
+.paper-app .paper-viewport,
+.paper-app .paper-viewport * {
+ -webkit-touch-callout:none;
+ -webkit-user-select:none;
+ user-select:none;
+}
+.paper-app .paper-viewport {touch-action:none!important;}
+.paper-app .paper-viewport :is(input,textarea,[contenteditable="true"]),
+.paper-app .paper-viewport [contenteditable="true"] * {
+ -webkit-user-select:text;
+ user-select:text;
+ -webkit-touch-callout:default;
+}
