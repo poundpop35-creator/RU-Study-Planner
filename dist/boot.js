@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261126-unified-scroll'); }
+try { await import('./app.js?v=20261129-group-performance'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
