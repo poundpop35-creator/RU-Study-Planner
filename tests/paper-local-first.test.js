@@ -22,3 +22,10 @@ test('worker unavailable is explicit and editor stages translation rather than s
  const w=createWorkspaceWorker();await assert.rejects(w.prepare({},0));w.dispose();
  const s=readFileSync(new URL('../dist/paper-editor.js',import.meta.url),'utf8');assert.match(s,/g.kind==='move'&&stageMove\(g\)/);assert.match(s,/moves.stage\(before.id,edits\)/);
 });
+
+test('local move uses node patch and keeps recovery records on actual conflicts',()=>{
+ const s=readFileSync(new URL('../dist/paper-editor.js',import.meta.url),'utf8');
+ assert.match(s,/drawCache.patch\(cachedContent,nextMarkup/);
+ assert.match(s,/if\(moveRecoveryBlocked\)\{say\(draftReason,true\);return false;\}/);
+ assert.match(s,/indexedDBJournal:mirror/);
+});

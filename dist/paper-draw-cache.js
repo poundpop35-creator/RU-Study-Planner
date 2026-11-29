@@ -7,7 +7,14 @@ export function createPaperDrawCache(svg){
  svg.append(artwork,overlay);
  let previousArt=null,previousOverlay=null,moved=[],background=null,previousBackground=null;
  function reset(){for(const node of moved)node.removeAttribute('transform');moved=[];}
- return {append(expected,markup){if(previousArt!==expected||moved.length)return false;if(markup)artwork.insertAdjacentHTML('beforeend',markup);previousArt+=markup;return true;},translate(ids,{x,y}){for(const node of artwork.querySelectorAll('[data-paper-item]'))if(ids.has(node.getAttribute('data-paper-item'))){node.setAttribute('transform',`translate(${x} ${y})`);moved.push(node);}},render(art,decorations,back){
+ return {patch(expected,next,updates){
+  if(previousArt!==expected)return false;
+  const nodes=new Map([...artwork.querySelectorAll('[data-paper-item]')].map(n=>[n.getAttribute('data-paper-item'),n]));
+  if(updates.some(u=>!nodes.has(u.id)))return false;
+  reset();
+  for(const u of updates)nodes.get(u.id).innerHTML=u.markup;
+  previousArt=next;return true;
+ },append(expected,markup){if(previousArt!==expected||moved.length)return false;if(markup)artwork.insertAdjacentHTML('beforeend',markup);previousArt+=markup;return true;},translate(ids,{x,y}){for(const node of artwork.querySelectorAll('[data-paper-item]'))if(ids.has(node.getAttribute('data-paper-item'))){node.setAttribute('transform',`translate(${x} ${y})`);moved.push(node);}},render(art,decorations,back){
   reset();
   if(back!==undefined&&back!==previousBackground){if(!background){background=doc.createElementNS(ns,'g');background.setAttribute('data-paper-background','');svg.insertBefore(background,artwork);}background.innerHTML=back;previousBackground=back;}
   svg.querySelector('[data-live-ink]')?.remove();

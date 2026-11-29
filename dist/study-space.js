@@ -1,4 +1,4 @@
-import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261129-local-first';
+import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261129-local-first2';
 import {protectsNote} from './course-notebook.js?v=20261125-canonicalpdf';
 import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261129-local-first';
 import {accountClient,lookupAccount,sessionKey} from './notebook-account.js';
@@ -125,6 +125,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   info:()=>({scope,user,shared:!!client?.shared,accountEmail:membership.email,linked:!!membership.key,status,phase,lastSync,dirty,busy,conflict,locked,personal:!!client?.personal,providers,ready:!!client,initialized,hydrated,canEdit:!!user&&hydrated&&!locked,cacheWarning:migrationWarning||(client?.access?.().remembered===false?'เครื่องนี้จำลิงก์ส่วนตัวไม่ได้ กรุณาคัดลอกลิงก์ในเมนูข้อมูลไว้ก่อนปิดแอป':cacheWarning)}),
   access:()=>client?.access?.()||null,
   mirrorJournal(key,value){work.journal(key,value).catch(()=>{});},
+  readJournal(prefixes){return work.readJournal(prefixes);},
   setAutoSyncGuard(fn){autoSyncGuard=fn;return ()=>{if(autoSyncGuard===fn){autoSyncGuard=null;if(dirty)schedule();}};},
   notebook:()=>payload.notebook,
   snapshot:()=>clone(payload),
