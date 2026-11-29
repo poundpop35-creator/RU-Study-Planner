@@ -48,7 +48,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  let cachedPage=null,cachedContent='',cachedRenderHeight=-1,imageVersion=0,cachedImageVersion=-1;
  const scope=space.info().scope,images=new Map(),loading=new Set(),history=notebookHistory(),events=[],pointers=new Map();
  const draftKey='ru-paper-draft:'+scope+':'+id;
- const ink=inkQueue(localStorage,'ru-paper-ink:'+scope+':'+id+':');let inkTimer=0,inkStorageFailed=false,draftReason='';
+ const ink=inkQueue((()=>{try{return localStorage;}catch{return null;}})(),'ru-paper-ink:'+scope+':'+id+':');let inkTimer=0,inkStorageFailed=false,draftReason='';
  const widthKey='ru-paper-pen-width.v1:'+scope,highlightKey='ru-paper-highlight-width.v1:'+scope,pagesKey='ru-paper-pages-open.v1',textSizeKey='ru-paper-text-font-size.v2';
  const palmKey='ru-paper-palm-guard.v1',fingerKey='ru-paper-finger.v3';
  let palmGuard=false;finger=false;
@@ -178,6 +178,9 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   if(!persist(next,false))return false;
   // Record individual strokes for undo, without serializing the whole page per stroke.
   try{for(const p of model.pages){const prior=before.pages.find(v=>v.id===p.id);if(prior&&!history.recordAppends(prior,p,before.pages.indexOf(prior)))history.clear();}}catch{history.clear();}
+  // Do not erase the stroke journal if the workspace recovery cache failed.
+  // It remains until an explicit successful online save, or the next checkpoint.
+  if(space.info().cacheWarning){inkStorageFailed=true;pendingInkLayer.replaceChildren();say('สำรองสมุดในเครื่องไม่สำเร็จ · กดบันทึกงานให้เสร็จก่อนออก',true);return false;}
   ink.clear();inkStorageFailed=false;pendingInkLayer.replaceChildren();syncLocalStatus();
   $('[data-paper="undo"]').disabled=!history.canUndo;
   return true;
@@ -331,7 +334,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   if(currentIcon&&shapeGallery.dataset.kind!==$('#paper-shape').value){
    shapeGallery.dataset.kind=$('#paper-shape').value;shapeGallery.replaceChildren(currentIcon.cloneNode(true));
   }
-  $('[data-paper="undo"]').disabled=!history.canUndo; $('[data-paper="redo"]').disabled=!history.canRedo;
+  $('[data-paper="undo"]').disabled=!history.canUndo&&!ink.entries.length; $('[data-paper="redo"]').disabled=!history.canRedo||!!ink.entries.length;
   const tools=$('#paper-selection-tools');tools.hidden=!selected.size||!!editing;$('[data-paper="object-paste"]').disabled=!clipboardHere();$('#paper-selected-count').textContent=groupState.single?'กลุ่ม · '+selected.size:selected.size; $('[data-paper="group"]').disabled=!groupState.canGroup;$('[data-paper="ungroup"]').disabled=!groupState.canUngroup;if(!tools.hidden)requestAnimationFrame(()=>{placeSelectedTools();updateSelectionScroll();});
    $('#paper-table-selection').hidden=!singleTable;
    if(singleTable){$('[data-paper="table-remove-row"]').disabled=singleTable.cells.length<=1;$('[data-paper="table-remove-col"]').disabled=singleTable.cells[0].length<=1;const palette=tableStyle(singleTable);root.querySelectorAll('[data-table-style]').forEach(input=>{if(document.activeElement!==input)input.value=palette[input.dataset.tableStyle];});}
@@ -1839,11 +1842,12 @@ bind(rich,'keyup',()=>{
    e.preventDefault();
    // Large contacts are likely a resting palm; small contacts can navigate.
    if(palmGuard&&Math.min(e.width||0,e.height||0)>90)return;
-   if(tool==='pen'&&!gesture&&!navigationTouches.size&&!pointers.size&&svg.contains(e.target)&&!unsaved&&!ink.entries.length){
+   if(tool==='pen'&&!gesture&&!navigationTouches.size&&!pointers.size&&svg.contains(e.target)&&!unsaved){
     const start=point(e);
     const hit=[...page().objects].reverse().find(o=>
      (o.type==='text'||o.type==='image')&&contains(start,o,0));
     if(hit){
+     if(!flushInk())return;
      try{writable();}catch(err){say(err.message,true);return;}
      selected=selectIds([hit.id]);
      gesture={kind:'move',fingerObject:true,start,before:copy(page().objects)};
@@ -1926,7 +1930,7 @@ bind(rich,'keyup',()=>{
    const hit=edge?page().objects.find(o=>selected.has(o.id)&&(o.type==='image'||o.type==='shape')):[...page().objects].reverse().find(o=>o.type==='stroke'?strokeHit(o,p,8):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
    if(hit?.type==='shape'&&edge){selected=new Set([hit.id]);gesture={kind:'shape-resize',edge,shape:hit,start:p,before:copy(page().objects)};draw();return;}
    if(hit?.type==='image'&&!(tool==='select'&&hit.groupId)&&(edge||tool==='text'||selected.size<=1||!selected.has(hit.id))){
-    selected=new Set([hit.id]);gesture={kind:edge?'image-resize':'move',edge,image:hit,start:p,before:copy(page().objects)};draw();return;
+    selected=new Set([hit.id]);gesture={kind:edge?'image-resize':'move',edge,image:hit,start:p,before:copy(page().objects)};if(!edge)dragPointer={pointerId:e.pointerId,pointerType:e.pointerType,clientX:e.clientX,clientY:e.clientY,preventDefault(){}};draw();return;
    }
   }
   if(tool==='text'){
@@ -1941,8 +1945,8 @@ bind(rich,'keyup',()=>{
    const box=bounds(page().objects.filter(o=>selected.has(o.id)));
    if(box&&contains(p,{x:box.x+box.w-15,y:box.y+box.h-15,w:30,h:30})){gesture={kind:'resize',start:p,before:copy(page().objects),box};return;}
    const hit=[...page().objects].reverse().find(o=>o.type==='stroke'?strokeHit(o,p,8):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
-   if(hit){if(!selected.has(hit.id))selected=selectIds([hit.id]);gesture={kind:'move',start:p,before:copy(page().objects)};}
-   else if(box&&selectionGroupState(page().objects,selected).single&&contains(p,box)){gesture={kind:'move',start:p,before:copy(page().objects)};}
+   if(hit){if(!selected.has(hit.id))selected=selectIds([hit.id]);gesture={kind:'move',start:p,before:copy(page().objects)};dragPointer={pointerId:e.pointerId,pointerType:e.pointerType,clientX:e.clientX,clientY:e.clientY,preventDefault(){}};}
+   else if(box&&selectionGroupState(page().objects,selected).single&&contains(p,box)){gesture={kind:'move',start:p,before:copy(page().objects)};dragPointer={pointerId:e.pointerId,pointerType:e.pointerType,clientX:e.clientX,clientY:e.clientY,preventDefault(){}};}
    else{selected.clear();gesture={kind:'lasso',points:[p]};}draw();return;
   }
   if(tool==='shape'){
@@ -2369,7 +2373,7 @@ bind(rich,'keyup',()=>{
    }
    if(action==='image'){$('#paper-image-file').click();return;}
    finishText();
-   if(action==='save'){b.disabled=true;try{if(!flushInk()||unsaved&&!persist(unsaved))return;await space.flush();say('บันทึกงานใน Supabase แล้ว');}finally{b.disabled=false;}return;}
+   if(action==='save'){b.disabled=true;try{const ok=flushInk();if(!ok&&(unsaved||!inkStorageFailed)||unsaved&&!persist(unsaved))return;await space.flush();if(ink.entries.length){ink.clear();inkStorageFailed=false;pendingInkLayer.replaceChildren();}say('บันทึกงานใน Supabase แล้ว');}finally{b.disabled=false;}return;}
    if(action==='discard-draft'){if(await confirmNoteDelete('งานค้างที่ยังไม่บันทึก (ควรกดสำรองงานค้างก่อน)')){unsaved=null;draftBase=null;draftReason='';ink.clear();pendingInkLayer.replaceChildren();inkStorageFailed=false;localStorage.removeItem(draftKey);syncLocalStatus();refresh(space);say('กลับมาที่ฉบับที่บันทึกแล้ว');}}
    if(action==='draft'){const blob=new Blob([JSON.stringify({format:'ru-paper-recovery',version:1,note:{...currentNote(),paper:unsaved||model},queuedInk:ink.entries})],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='ru-paper-recovery.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
    if(action==='undo'||action==='redo'){history.apply(model.pages,action==='undo',(pages,focus,version=model.version)=>{if(!persist({version,pages},false))return false;pageId=focus;selected.clear();sizing();return true;});draw();thumbs();}
@@ -2609,6 +2613,6 @@ bind(rich,'keyup',()=>{
  }
  const backup=document.createElement('button');backup.dataset.paper='draft';backup.className='paper-draft-button';backup.textContent='สำรองงานค้าง';$('.paper-bottom').append(backup);const discard=backup.cloneNode();discard.dataset.paper='discard-draft';discard.textContent='ละทิ้งงานค้าง';$('.paper-bottom').append(discard);
  try{const raw=localStorage.getItem(draftKey);if(raw){const draft=JSON.parse(raw);unsaved=draft.paper;draftBase=validatePaper(draft.base);draftReason=draft.reason||'มีงานค้างจากครั้งก่อน';say(draftReason,true);}}catch{}
- document.body.classList.add('paper-mode');active={id,refresh};syncPenWidthControls();setPagesOpen(root.classList.contains('pages-open'));sizing();draw();showTextRibbon();thumbs();if(startSection&&sectionSelect){const section=sessionSections(model).find(o=>o.id===startSection);if(section){sectionSelect.value=section.id;viewport.scrollTop=Math.max(0,(section.y-24)*scale);viewport.scrollLeft=0;}}if(ink.entries.length){for(const item of ink.entries)if(item.pageId===pageId)pendingInkLayer.insertAdjacentHTML('beforeend',objectSVG(item.stroke,images));syncLocalStatus();if(!unsaved)scheduleInk();}if(ink.recoveryError)say(ink.recoveryError,true);if(conversionWarning)say(conversionWarning,true);
+ document.body.classList.add('paper-mode');active={id,refresh};syncPenWidthControls();setPagesOpen(root.classList.contains('pages-open'));sizing();draw();showTextRibbon();thumbs();if(startSection&&sectionSelect){const section=sessionSections(model).find(o=>o.id===startSection);if(section){sectionSelect.value=section.id;viewport.scrollTop=Math.max(0,(section.y-24)*scale);viewport.scrollLeft=0;}}if(ink.entries.length){for(const item of ink.entries)if(item.pageId===pageId)pendingInkLayer.insertAdjacentHTML('beforeend',objectSVG(item.stroke,images));syncLocalStatus();if(!unsaved)scheduleInk();}if(ink.recoveryError){draftReason=ink.recoveryError;unsaved??=copy(model);draftBase??=copy(model);say(draftReason,true);}if(conversionWarning)say(conversionWarning,true);
  return ()=>{stopEdgeScroll();navigationTouches.clear();finishText();gesture=null;flushInk();clearTimeout(inkTimer);tableUI.close();closed=true;cancelAnimationFrame(raf);events.forEach(fn=>fn());ro.disconnect();selectionResize.disconnect();for(const url of images.values())URL.revokeObjectURL(url);document.body.classList.remove('paper-mode');if(active?.id===id)active=null;};
 }
