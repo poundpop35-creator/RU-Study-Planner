@@ -33,3 +33,19 @@ test('diverged copies are preserved rather than silently overwritten',()=>{
  assert.equal(resolveCourseRoute(next.book,'one').id,r.id);
  assert.equal(openAllCourseNotes(next.book,'POL2106').changed,false);
 });
+
+test('POL2303 session 2 opens alone and saves back without replacing adjacent sessions',async()=>{
+ const {sessionView}=await import('../dist/session-view.js');
+ let {book,id}=openAllCourseNotes(validateNotebook({version:1,notes:['one','two','three'].map((key,i)=>note(key,i+1,'POL2303'))}),'POL2303');
+ const shared={notebook:()=>book,saveNotebook:b=>{book=validateNotebook(b);}};
+ const view=sessionView(shared,resolveCourseRoute(book,'two'));
+ const edited=structuredClone(view.space.notebook()),page=edited.notes.at(-1).paper.pages[0];
+ assert.deepEqual(page.objects.map(o=>o.text).filter(Boolean),['content two']);
+ page.objects[0].text='edited two';page.objects[0].y+=3000;page.height+=3000;
+ view.space.saveNotebook(edited);
+ for(const [key,value] of [['one','content one'],['two','edited two'],['three','content three']]){
+  const v=sessionView(shared,resolveCourseRoute(book,key));
+  assert.deepEqual(v.space.notebook().notes.at(-1).paper.pages[0].objects.map(o=>o.text).filter(Boolean),[value]);
+ }
+ assert.equal(sessionView(shared,resolveCourseRoute(book,id)).space,shared);
+});

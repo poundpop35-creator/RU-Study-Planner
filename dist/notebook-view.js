@@ -1,9 +1,10 @@
+import {sessionView} from './session-view.js';
 import {scrollQuestion} from './quiz-scroll.js?v=20261126-shared';
 import {planRestore,confirmRestore} from './notebook-backup.js?v=20261124-tips';
 import {paperPage} from './paper-view.js?v=20261124-tips';
 import {mountPaper,refreshPaper as refreshPaperEditor} from './paper-editor.js?v=20261126-mobile-menu';
 import {openLegacy} from './paper-legacy.js?v=20261118-edit2';
-export function refreshPaper(space,route){try{const r=resolveCourseRoute(space.notebook(),route);return !!r&&refreshPaperEditor(space,r.id);}catch{return false;}}
+export function refreshPaper(space,route){try{const r=resolveCourseRoute(space.notebook(),route);if(!r)return false;const view=sessionView(space,r);return refreshPaperEditor(view.space,view.id);}catch{return false;}}
 import {confirmNoteDelete} from './note-delete-dialog.js?v=20261118-edit2';
 import {courses} from './data.js?v=20261027c';
 import {lessons} from './lessons.js?v=20261027c';
@@ -215,15 +216,16 @@ export async function importNotebook(file,space){if(file.size>100*1024*1024)thro
 
 export function notePage(space,id){
  let route;try{route=resolveCourseRoute(space.notebook(),id);}catch(err){return '<section class="panel" role="alert">'+e(err.message)+'</section>';}
- const n=space.notebook().notes.find(x=>x.id===route?.id);
+ const view=route&&sessionView(space,route);
+ const n=view?.space.notebook().notes.find(x=>x.id===view.id);
  if(!n)return '<section class="panel"><h1>ไม่พบหน้าโน้ต</h1><a href="#notes">กลับสมุดจด</a></section>';
  const info=space.info();
  if(!info.canEdit)return '<section class="panel paper-load-message" role="status"><h1>ยังเปิดสมุดจดไม่ได้</h1><p>'+e(info.status||'กำลังเชื่อมต่อ Supabase…')+'</p><p>ยังไม่พบการเชื่อมต่อที่พร้อมใช้งาน ไม่ควรเขียนทับหน้าว่าง</p><div class="button-row"><a class="button secondary" href="#account">ตรวจข้อมูลและการซิงก์</a><a class="button secondary" href="#notes">กลับรายการโน้ต</a></div></section>';
- return paperPage(space,n);
+ return paperPage(view.space,n);
 }
 export function mountEditor(space,id){
  destroyEditor();const startInk=quickInkId===id;quickInkId=null;
- try{const route=resolveCourseRoute(space.notebook(),id);if(!route)return;unmount=mountPaper(space,route.id,{startInk,startSection:route.sectionId,onLegacy:()=>{if(!isCourseNotebook(space.notebook().notes.find(n=>n.id===route.id)))openLegacy(space,route.id);}});}
+ try{const route=resolveCourseRoute(space.notebook(),id);if(!route)return;const view=sessionView(space,route);unmount=mountPaper(view.space,view.id,{startInk,onLegacy:()=>{if(!isCourseNotebook(space.notebook().notes.find(n=>n.id===route.id)))openLegacy(space,route.id);}});}
  catch(err){
   const root=document.querySelector('.paper-app');
   if(root){
