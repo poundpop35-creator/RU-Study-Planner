@@ -196,8 +196,33 @@ export function pageHistory(limit=40){let undo=[],redo=[];return {
  step(current,back=true){const from=back?undo:redo,to=back?redo:undo,entry=from.at(-1);if(!entry)return null;const expected=back?entry.after:entry.before;if(JSON.stringify(current)!==JSON.stringify(expected)){undo=[];redo=[];throw Error('หน้านี้มีข้อมูลใหม่ จึงหยุดย้อนกลับเพื่อรักษางานจากอีกเครื่อง');}from.pop();to.push(entry);return copy(back?entry.before:entry.after);},
  get canUndo(){return !!undo.length;},get canRedo(){return !!redo.length;}
 };}
+// JSON key order is not an edit; arrays keep their order.
+export function samePaperValue(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+ if(Array.isArray(a))return a.length===b.length&&a.every((v,i)=>samePaperValue(v,b[i]));
+ const keys=Object.keys(a).filter(k=>a[k]!==undefined),other=Object.keys(b).filter(k=>b[k]!==undefined);
+ return keys.length===other.length&&keys.every(k=>Object.hasOwn(b,k)&&samePaperValue(a[k],b[k]));
+}
+const conflictObject=()=>Error('วัตถุมีข้อมูลแก้ไขพร้อมกันจริง กรุณาสำรองงานที่ค้างก่อน');
+// Group membership is independent of geometry/content. Conflicting edits to
+// the same geometry/content or membership are still refused.
+function mergeObject(before,after,current){
+ const same=samePaperValue;
+ if(same(before,current)||same(after,current))return after;
+ if(!after||!current)throw conflictObject();
+ const strip=({groupId,...rest})=>rest;
+ const a=strip(after),b=strip(before),c=strip(current);
+ const localBody=!same(a,b),remoteBody=!same(c,b);
+ if(localBody&&remoteBody&&!same(a,c))throw conflictObject();
+ const lg=after.groupId!==before.groupId,rg=current.groupId!==before.groupId;
+ if(lg&&rg&&after.groupId!==current.groupId)throw conflictObject();
+ const body=copy(localBody?a:c),group=lg?after.groupId:current.groupId;
+ if(group!==undefined)body.groupId=group;
+ return body;
+}
 export function mergePaper(base,local,remote){
- const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),bm=new Map(base.pages.map(p=>[p.id,p])),lm=new Map(local.pages.map(p=>[p.id,p])),rm=new Map(remote.pages.map(p=>[p.id,copy(p)]));
+ const same=samePaperValue,bm=new Map(base.pages.map(p=>[p.id,p])),lm=new Map(local.pages.map(p=>[p.id,p])),rm=new Map(remote.pages.map(p=>[p.id,copy(p)]));
  if(base.version!==local.version||base.version!==remote.version){
   if(same(base,remote)||same(local,remote))return validatePaper(local);
   if(same(base,local))return validatePaper(remote);
@@ -210,16 +235,17 @@ export function mergePaper(base,local,remote){
   if(l.template!==b.template){if(r.template!==b.template&&r.template!==l.template)throw Error('รูปแบบกระดาษมีข้อมูลชนกัน');r.template=l.template;}
   if(!same(l.sections,b.sections)){
    if(!same(r.sections,b.sections)&&!same(r.sections,l.sections))throw Error('พื้นหลังกระดาษเปลี่ยนพร้อมกัน');
-   r.sections=copy(l.sections);
+   if(l.sections===undefined)delete r.sections;else r.sections=copy(l.sections);
   }
   if(local.version===2)r.height=Math.max(pageHeight(l),pageHeight(r));
   const bo=new Map(b.objects.map(o=>[o.id,o])),lo=new Map(l.objects.map(o=>[o.id,o])),ro=new Map(r.objects.map(o=>[o.id,o]));
   const ids=m=>[...m.keys()],baseOrder=ids(bo).filter(k=>lo.has(k)),localOrder=ids(lo).filter(k=>bo.has(k));
   const reordered=!same(baseOrder,localOrder);
   if(reordered&&!same(ids(ro),ids(bo))&&!same(ids(ro),ids(lo)))throw Error('ลำดับเลเยอร์เปลี่ยนจากอีกเครื่อง');
-  for(const [oid,before] of bo){const after=lo.get(oid),current=ro.get(oid);if(same(before,after))continue;if(!same(before,current)&&!same(after,current))throw Error('วัตถุนี้ถูกแก้พร้อมกันจากอีกเครื่อง กรุณาสำรองงานที่ค้างก่อน');if(after)ro.set(oid,copy(after));else ro.delete(oid);}
-  for(const [oid,o] of lo)if(!bo.has(oid))ro.set(oid,copy(o));r.objects=reordered?ids(lo).map(k=>ro.get(k)).filter(Boolean):[...ro.values()];
+  for(const [oid,before] of bo){const after=lo.get(oid),current=ro.get(oid);if(same(before,after))continue;const merged=mergeObject(before,after,current);if(merged)ro.set(oid,copy(merged));else ro.delete(oid);}
+  for(const [oid,o] of lo)if(!bo.has(oid)){if(ro.has(oid)&&!same(ro.get(oid),o))throw conflictObject();ro.set(oid,copy(o));}
+  r.objects=reordered?ids(lo).map(k=>ro.get(k)).filter(Boolean):[...ro.values()];
  }
- for(const [id,p] of lm)if(!bm.has(id))rm.set(id,copy(p));
+ for(const [id,p] of lm)if(!bm.has(id)){if(rm.has(id)&&!same(rm.get(id),p))throw Error('หน้ากระดาษใหม่มีข้อมูลซ้อนกัน');rm.set(id,copy(p));}
  return validatePaper({version:local.version===2||remote.version===2?2:1,pages:[...rm.values()]});
 }

@@ -1,9 +1,9 @@
-import {PAGE_H,MAX_CANVAS_HEIGHT,inkPadding} from './paper-core.js?v=20261124-tips';
+import {PAGE_H,MAX_CANVAS_HEIGHT,inkPadding,samePaperValue} from './paper-core.js?v=20261129-safe-merge';
 // One entry holds only the affected page, including its ID and insertion position.
 // Changes on other pages are preserved. A changed target is never overwritten.
 export function notebookHistory(limit=40){
  const undo=[],redo=[];let bytes=0;
- const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const same=samePaperValue;
  function record(before,after,index,whole=false){
   const beforeJSON=JSON.stringify(before),afterJSON=JSON.stringify(after);
   if(beforeJSON===afterJSON)return;

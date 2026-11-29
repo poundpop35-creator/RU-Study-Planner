@@ -30,10 +30,10 @@ export function printBoundaryGuides(height,width=PAGE_W){
  }
  return guides;
 }
-export function pageSVG(page,images,id='paper-lines',height=pageHeight(page),width=PAGE_W,showGuides=false){
+export function pageSVG(page,images,id='paper-lines',height=pageHeight(page),width=PAGE_W,showGuides=false,wrapObjects=false){
  const guides=showGuides&&!id.startsWith('thumb-')?printBoundaryGuides(height,width):'';
  const bands=(page.sections||[]).map((section,i)=>section.template===page.template?'':`<g transform="translate(0,${i*PAGE_H})">${paperBackground(section.template,id+'-section-'+i,PAGE_H,width)}</g>`).join('');
- return paperBackground(page.template,id,height,width)+bands+guides+page.objects.map(o=>objectSVG(o,images,!id.startsWith('thumb-'))).join('');
+ return paperBackground(page.template,id,height,width)+bands+guides+page.objects.map(o=>{const markup=objectSVG(o,images,!id.startsWith('thumb-'));return wrapObjects?'<g data-paper-item="'+esc(o.id)+'">'+markup+'</g>':markup;}).join('');
 }
 // Paginate only at print time. Shared artwork across boundaries is clipped
 // into adjacent A4-sized sheets without changing or splitting saved objects.

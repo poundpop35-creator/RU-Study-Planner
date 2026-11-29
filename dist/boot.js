@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261129-smooth-nib'); }
+try { await import('./app.js?v=20261129-safe-merge'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();

@@ -5,8 +5,10 @@ export function createPaperDrawCache(svg){
  const artwork=doc.createElementNS(ns,'g'),overlay=doc.createElementNS(ns,'g');
  artwork.setAttribute('data-paper-artwork','');overlay.setAttribute('data-paper-overlay','');
  svg.append(artwork,overlay);
- let previousArt=null,previousOverlay=null;
- return {render(art,decorations){
+ let previousArt=null,previousOverlay=null,moved=[];
+ function reset(){for(const node of moved)node.removeAttribute('transform');moved=[];}
+ return {translate(ids,{x,y}){for(const node of artwork.querySelectorAll('[data-paper-item]'))if(ids.has(node.getAttribute('data-paper-item'))){node.setAttribute('transform',`translate(${x} ${y})`);moved.push(node);}},render(art,decorations){
+  reset();
   svg.querySelector('[data-live-ink]')?.remove();
   if(previousArt!==art){artwork.innerHTML=art;previousArt=art;}
   if(previousOverlay!==decorations){overlay.innerHTML=decorations;previousOverlay=decorations;}
