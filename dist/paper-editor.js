@@ -163,8 +163,10 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  }
  const say=(text,bad=false)=>{const el=$('#paper-hint');el.textContent=unsaved?(draftReason||'มีงานที่บันทึกไม่สำเร็จ')+' · กดบันทึกงานหรือสำรองงานค้าง':text;el.classList.toggle('error',bad||!!unsaved);syncLocalStatus();};
  const idle=paperIdle({active:()=>!!(gesture||editing||pointers.size||navigationTouches.size)});
- const releaseSyncGuard=space.setAutoSyncGuard?.(()=>idle.ready());
- function activity(){idle.touch();if(pendingEdits()&&!inkTimer)scheduleInk();}
+ const cloudIdle=paperIdle({delay:300000,active:()=>!!(gesture||editing||pointers.size||navigationTouches.size||pendingEdits())});
+ cloudIdle.touch();
+ const releaseSyncGuard=space.setAutoSyncGuard?.(()=>cloudIdle.ready());
+ function activity(){idle.touch();cloudIdle.touch();if(pendingEdits()&&!inkTimer)scheduleInk();}
  function scheduleInk(){clearTimeout(inkTimer);inkTimer=setTimeout(()=>{inkTimer=0;if(closed)return;if(!idle.ready()){scheduleInk();return;}flushInk();},PAPER_IDLE_MS);}
  function queueStroke(stroke){
   if(!ink.append(pageId,model.version,stroke))inkStorageFailed=true;
@@ -227,6 +229,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  const currentNote=()=>space.notebook().notes.find(n=>n.id===id);
  const writable=()=>{const i=space.info();if(i.scope!==scope||!i.canEdit)throw Error('ยังเชื่อมต่อพื้นที่จดไม่ได้ กรุณารอหรือลองเชื่อมต่อใหม่');if(i.conflict)throw Error('มีการแก้พร้อมกัน เปิด “ข้อมูลและการซิงก์” เพื่อเลือกฉบับก่อน');};
  function persist(next,record=true,attachments=[],inkOnly=false){
+  cloudIdle.touch();
   let previous,before,oldPages,added,removed,after;
   const proposed=next;
   try{
@@ -452,7 +455,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
     if(closed)return;writable();if(unsaved||editing||gesture)throw Error('สมุดเปลี่ยนแล้ว กรุณาลองใหม่');
     const live=currentNote();if(!live||live.paper&&!samePaperValue(paperFor(live),storedBase))throw Error('สมุดมีข้อมูลใหม่ กรุณาลองใหม่');
     const result=appendSession(model,label);
-    if(persist(result.paper)){returnPoint=null;sectionBar.querySelector('[data-section-return]').disabled=true;const o=sessionSections(model).find(o=>o.id===result.sectionId);viewport.scrollTop=Math.max(0,(o.y-24)*scale);sectionSelect.value=o.id;await space.flush();say('เพิ่มครั้งเรียนและบันทึกแล้ว');}
+    if(persist(result.paper)){returnPoint=null;sectionBar.querySelector('[data-section-return]').disabled=true;const o=sessionSections(model).find(o=>o.id===result.sectionId);viewport.scrollTop=Math.max(0,(o.y-24)*scale);sectionSelect.value=o.id;say('เพิ่มครั้งเรียนแล้ว · เก็บในเครื่อง');}
    }catch(err){say(err.message,true);}
   }
   bind(sectionBar.querySelector('[data-section-add]'),'click',addSection);
@@ -1590,6 +1593,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   }
  });
  bind(textarea,'input',()=>{
+  activity();
   if(editing&&!editing.rich){
    editing.links=moveLinks(editing.links,editing.lastText,textarea.value);
    editing.marks=moveMarks(editing.marks,editing.lastText,textarea.value);
@@ -1601,6 +1605,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   if(!closed&&!scribbleActive&&!editing?.rich&&!formattingControlActive&&!e.relatedTarget?.closest?.('.paper-text-ribbon,.paper-word-menu,.paper-scribble-panel')){rememberWord();finishText();}
  });
  bind(rich,'input',()=>{
+  activity();
   if(!editing?.rich)return;
   const current=readRich();editing.links=moveLinks(editing.links,editing.lastText,current.text);editing.lastText=current.text;
   richSelection=richOffsets();fitRichBox();textRibbonState();
@@ -2234,7 +2239,7 @@ bind(rich,'keyup',()=>{
  bind($('#paper-doc-file'),'change',async e=>{
   const input=e.target,file=input.files[0];if(!file)return;
   input.disabled=true;const status=$('#paper-file-status');
-  try{status.textContent='กำลังอัปโหลดเอกสาร…';const item=await readAttachment(file,space);if(closed)return;updateFiles(files=>[...files,item]);await space.flush();status.textContent='บันทึกไฟล์แนบแล้ว';}
+  try{status.textContent='กำลังอัปโหลดเอกสาร…';const item=await readAttachment(file,space);if(closed)return;updateFiles(files=>[...files,item]);status.textContent='แนบไฟล์แล้ว · รอซิงก์สมุด';}
   catch(err){status.textContent=err.message;}finally{input.value='';input.disabled=false;}
  });
  bind($('#paper-file-list'),'click',async e=>{
@@ -2666,5 +2671,5 @@ bind(rich,'keyup',()=>{
  if(moves.records.length){try{const recovered=applyPositionJournal(unsaved||model,moves.records);const next=recovered.version===2?{...recovered,pages:recovered.pages.map(p=>({...p,height:Math.max(pageHeight(p),continuousContentHeight(p))}))}:recovered;if(unsaved)unsaved=next;else model=next;}catch(err){moveRecoveryBlocked=true;unsaved??=copy(model);draftBase??=storedBase;draftReason=err.message;say(draftReason,true);}}
  if(moves.error){moveRecoveryBlocked=true;draftReason=moves.error;unsaved??=copy(model);draftBase??=storedBase;say(draftReason,true);}
  document.body.classList.add('paper-mode');active={id,refresh};syncPenWidthControls();setPagesOpen(root.classList.contains('pages-open'));sizing();draw();showTextRibbon();thumbs();if(startSection&&sectionSelect){const section=sessionSections(model).find(o=>o.id===startSection);if(section){sectionSelect.value=section.id;viewport.scrollTop=Math.max(0,(section.y-24)*scale);viewport.scrollLeft=0;}}if(ink.entries.length){for(const item of ink.entries)if(item.pageId===pageId)pendingInkLayer.insertAdjacentHTML('beforeend',objectSVG(item.stroke,images));syncLocalStatus();if(!unsaved)scheduleInk();}if(moves.records.length&&!unsaved){syncLocalStatus();scheduleInk();}if(ink.recoveryError){draftReason=ink.recoveryError;unsaved??=copy(model);draftBase??=copy(model);say(draftReason,true);}if(conversionWarning)say(conversionWarning,true);
- return ()=>{releaseSyncGuard?.();stopEdgeScroll();navigationTouches.clear();finishText();gesture=null;flushInk();clearTimeout(inkTimer);tableUI.close();closed=true;cancelAnimationFrame(raf);events.forEach(fn=>fn());ro.disconnect();selectionResize.disconnect();for(const url of images.values())URL.revokeObjectURL(url);document.body.classList.remove('paper-mode');if(active?.id===id)active=null;};
+ return ()=>{stopEdgeScroll();navigationTouches.clear();finishText();gesture=null;flushInk();releaseSyncGuard?.();clearTimeout(inkTimer);tableUI.close();closed=true;cancelAnimationFrame(raf);events.forEach(fn=>fn());ro.disconnect();selectionResize.disconnect();for(const url of images.values())URL.revokeObjectURL(url);document.body.classList.remove('paper-mode');if(active?.id===id)active=null;};
 }
