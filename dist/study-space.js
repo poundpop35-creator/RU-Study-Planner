@@ -25,6 +25,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  const canAutoSync=()=>!autoSyncGuard||autoSyncGuard();
  const PAPER_CLOUD_IDLE=300000;
  let pendingAttempt=null,lastNotebookJSON=JSON.stringify(payload.notebook);
+ const attemptedSnapshot=()=>pendingAttempt?.body?JSON.parse(pendingAttempt.body).new_payload:pendingAttempt?.snapshot;
  function rememberNotebook(){lastNotebookJSON=JSON.stringify(payload.notebook);}
  function automaticSync(){return sync(false,true);}
  function notify(){onStatus(api.info());}
@@ -32,7 +33,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  function cacheBackup(suffix,value){try{storage.setItem(workspaceKey(scope)+':'+suffix+':'+Date.now(),JSON.stringify(value));return true;}catch{return false;}}
  function restore(){
   payload=empty();revision=0;dirty=false;lastSync='';locked=false;cacheWarning='';pendingAttempt=null;
-  try{const raw=storage.getItem(workspaceKey(scope));if(!raw)return;const v=JSON.parse(raw);payload=validateEnvelope(v.payload,validateState);revision=Number.isSafeInteger(v.revision)&&v.revision>=0?v.revision:0;dirty=v.dirty===true;lastSync=v.lastSync||'';}
+  try{const raw=storage.getItem(workspaceKey(scope));if(!raw){rememberNotebook();return;}const v=JSON.parse(raw);payload=validateEnvelope(v.payload,validateState);revision=Number.isSafeInteger(v.revision)&&v.revision>=0?v.revision:0;dirty=v.dirty===true;lastSync=v.lastSync||'';}
   catch{cacheWarning='อ่านสำเนาในเครื่องไม่ได้ กำลังใช้ข้อมูลจาก Supabase';}
   rememberNotebook();
  }
@@ -61,7 +62,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
     // The response to a previous write may have been lost after the server
     // committed it. Recognize only an exact acknowledged snapshot, never
     // assume an arbitrary newer revision is ours.
-    if(pendingAttempt&&remote.revision===pendingAttempt.revision+1&&samePaperValue(incoming,pendingAttempt.snapshot)){
+    if(pendingAttempt&&remote.revision===pendingAttempt.revision+1&&samePaperValue(incoming,attemptedSnapshot())){
      revision=remote.revision;lastSync=remote.updated_at;
      dirty=!samePaperValue(payload,incoming);pendingAttempt=null;persist();
     }else if(dirty&&samePaperValue(incoming,payload)){
@@ -69,7 +70,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
     }else{
      const staleCache=!dirty&&!samePaperValue(incoming,payload);
      if(remote.revision!==revision||staleCache){
-      if(dirty){hydrated=true;conflict=true;throw {code:'40001'};}
+      if(dirty){hydrated=true;conflict=true;pendingAttempt=null;throw {code:'40001'};}
       payload=incoming;rememberNotebook();revision=remote.revision;lastSync=remote.updated_at;hydrated=true;persist();onProgress(payload.progress);onChange();
      }
     }
@@ -88,7 +89,8 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
      await upload(id,blob,uid);if(ticket!==epoch)return;uploaded.add(id);
     }
     // Capture the submitted data, not the subsequently edited workspace.
-    pendingAttempt={revision:expectedRevision,snapshot:prepared?source:snapshot};
+    if(automatic&&!force&&!canAutoSync()){setStatus('เก็บงานแล้ว · รอจังหวะพักเพื่อซิงก์','pending');return;}
+    pendingAttempt=prepared?{revision:expectedRevision,body:prepared.body}:{revision:expectedRevision,snapshot};
     const {data,error}=await (prepared?client.rpcPrepared(prepared.body):client.rpc('ru_study_save_workspace',{expected_revision:expectedRevision,new_payload:snapshot}));if(error)throw error;if(ticket!==epoch)return;
     revision=data.revision;lastSync=data.updated_at;dirty=edit!==savedEdit;pendingAttempt=null;persist();
    }
@@ -96,6 +98,8 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   }catch(err){
    if(ticket!==epoch)return;
    if(err.code==='40001'&&!pendingAttempt)conflict=true;
+   // A CAS rejection while a submitted snapshot exists is checked against the
+   // cloud on retry; never treat it as a successful save without evidence.
    setStatus(conflict?message(err):dirty?'ยังไม่บันทึกออนไลน์ · '+message(err):message(err),conflict?'conflict':'error');
   }finally{
    busy=false;

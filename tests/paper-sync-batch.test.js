@@ -29,3 +29,23 @@ test('automatic sync pauses while editing but explicit save is allowed',async()=
  const c=cloudFixture(),s=make(c);await s.init();const release=s.setAutoSyncGuard(()=>false);
  try{s.saveNotebook({version:1,notes:[newNote({id:'n'})]});await s.sync(false,true);assert.equal(c.calls.length,0);await s.flush();assert.equal(c.calls.filter(x=>x==='workspace').length,1);}finally{release();s.dispose();}
 });
+
+test('different cloud snapshot is never accepted as acknowledgement of our write',async()=>{
+ const c=cloudFixture(),s=make(c);await s.init();const original=c.client.rpc;
+ c.client.rpc=async(...args)=>{const r=await original(...args);return {error:Error('response lost')};};
+ try{
+  s.saveNotebook({version:1,notes:[newNote({id:'n',title:'ours'})]});await s.sync();
+  const cloud=c.rows.get(c.owner.id);cloud.payload.notebook.notes[0].title='remote edit';cloud.revision++;
+  const book=structuredClone(s.notebook());book.notes[0].title='our newest';s.saveNotebook(book);
+  await s.sync();assert.equal(s.info().conflict,true);assert.equal(s.notebook().notes[0].title,'our newest');assert.equal(c.rows.get(c.owner.id).payload.notebook.notes[0].title,'remote edit');
+  assert.equal(c.calls.filter(x=>x==='workspace').length,1);
+ }finally{s.dispose();}
+});
+test('manual save then no-op undo state does not require duplicate RPC',async()=>{
+ const c=cloudFixture(),s=make(c);await s.init();
+ try{
+  const initial={version:1,notes:[newNote({id:'n',title:'text'})]};
+  s.saveNotebook(initial);await s.flush();const current=structuredClone(s.notebook());
+  s.saveNotebook(current);assert.equal(s.info().dirty,false);await s.flush();assert.equal(c.calls.filter(x=>x==='workspace').length,1);
+ }finally{s.dispose();}
+});

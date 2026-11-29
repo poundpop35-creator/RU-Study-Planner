@@ -163,7 +163,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  }
  const say=(text,bad=false)=>{const el=$('#paper-hint');el.textContent=unsaved?(draftReason||'มีงานที่บันทึกไม่สำเร็จ')+' · กดบันทึกงานหรือสำรองงานค้าง':text;el.classList.toggle('error',bad||!!unsaved);syncLocalStatus();};
  const idle=paperIdle({active:()=>!!(gesture||editing||pointers.size||navigationTouches.size)});
- const cloudIdle=paperIdle({delay:300000,active:()=>!!(gesture||editing||pointers.size||navigationTouches.size||pendingEdits())});
+ const cloudIdle=paperIdle({delay:300000,active:()=>!!(gesture||editing||pointers.size||navigationTouches.size||pendingEdits()||unsaved)});
  cloudIdle.touch();
  const releaseSyncGuard=space.setAutoSyncGuard?.(()=>cloudIdle.ready());
  function activity(){idle.touch();cloudIdle.touch();if(pendingEdits()&&!inkTimer)scheduleInk();}
