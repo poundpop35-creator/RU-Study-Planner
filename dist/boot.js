@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261129-local-first'); }
+try { await import('./app.js?v=20261129-five-minutes'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
