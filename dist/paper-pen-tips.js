@@ -16,6 +16,12 @@ const r=n=>Math.round(n*100)/100;
 const xy=p=>r(p[0])+','+r(p[1]);
 const path=ps=>ps.map((p,i)=>(i?'L':'M')+xy(p)).join(' ');
 const polygon=ps=>path(ps)+' Z';
+// Rounded quadratic outline avoids angular spikes on small handwriting.
+function roundedPolygon(ps){
+ if(ps.length<5)return polygon(ps);
+ const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+ return 'M'+xy(mid(ps.at(-1),ps[0]))+' '+ps.map((p,i)=>'Q'+xy(p)+' '+xy(mid(p,ps[(i+1)%ps.length]))).join(' ')+' Z';
+}
 // Draw a fixed-angle rectangular nib swept along the sampled centerline.
 // All overlapping segments are filled within one path at one opacity.
 function chiselPath(points,w){
@@ -47,7 +53,7 @@ export function renderTipStroke(o,points){
     const radius=w*(o.tip==='brush'?(.18+1.27*p[2]):(.45+p[2]))*.5*taper;
     left.push([p[0]-dy/l*radius,p[1]+dx/l*radius]);right.push([p[0]+dy/l*radius,p[1]-dx/l*radius]);
    }
-   body='<path d="'+polygon([...left,...right.reverse()])+'" fill="'+c+'"/>';
+   body='<path d="'+roundedPolygon([...left,...right.reverse()])+'" fill="'+c+'"/>';
   }
  }
  return '<g data-object="'+o.id+'" data-pen-tip="'+o.tip+'" opacity="'+opacity+'">'+body+'</g>';

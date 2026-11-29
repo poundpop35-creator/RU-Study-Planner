@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261129-group-performance'); }
+try { await import('./app.js?v=20261129-fastink'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
