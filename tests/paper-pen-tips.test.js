@@ -15,3 +15,15 @@ test('all five tips survive validation and render distinctly',()=>{
  assert.equal(validatePaper({version:1,pages:[{id:'p',template:'plain',objects:[old]}]}).pages[0].objects[0].tip,undefined);
  assert.throws(()=>validatePaper({version:1,pages:[{id:'p',template:'plain',objects:[{...old,tip:'bad'}]}]}));
 });
+
+test('fine handwriting has a rounded continuous centerline and stable width across pressure changes',()=>{
+ const style={tip:'fine',tool:'pen',width:3,color:'#ff0000',opacity:1};
+ const samples=[[10,10,.1],[12,10,.95],[12,12,.2],[10,12,.9],[10,10,.15]];
+ const a=strokeObject(samples,style),b=strokeObject(samples.map(([x,y])=>[x,y,.5]),style);
+ const markup=objectSVG({...a,id:'same'});assert.equal(markup,objectSVG({...b,id:'same'}));
+ assert.match(markup,/Q/);assert.match(markup,/stroke-width="3"/);assert.match(markup,/stroke-linecap="round" stroke-linejoin="round"/);
+ assert.match(objectSVG(strokeObject([[10,10,.2]],style)),/<circle[^>]*r="1.5"/);
+ const short=objectSVG(strokeObject([[10,10,.1],[11,10,.9]],style));
+ assert.match(short,/d="M10,10 L11,10"/);
+ const brush={...a,tip:'brush'};assert.notEqual(objectSVG(brush),objectSVG({...b,tip:'brush',id:brush.id}));
+});
