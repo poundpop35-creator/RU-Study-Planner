@@ -1764,3 +1764,10 @@ dialog.photo-crop{width:min(640px,96vw);padding:0;border:none;background:#14171d
  user-select:text;
  -webkit-touch-callout:default;
 }
+
+/* Two independent, readable save indicators; don't change layout during sync. */
+.paper-save-status{display:flex;flex-wrap:wrap;gap:2px 10px;min-width:0;font-size:10px;line-height:1.4;color:#557568}
+.paper-save-status .paper-cloud,.paper-save-status .paper-local{display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.paper-local:before{content:'●';color:#58a283;margin-right:4px}.paper-local[data-phase=error]{color:#b53e42}.paper-local[data-phase=error]:before{color:#b53e42}
+.paper-app.paper-recovery-warning .paper-draft-button[data-paper=draft]{display:block}
+@media(max-width:720px){.paper-save-status{font-size:9px;gap:1px 6px}.paper-save-status .paper-cloud{font-size:9px}}
