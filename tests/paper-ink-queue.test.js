@@ -26,7 +26,7 @@ test('one batched checkpoint still undoes each stroke individually',()=>{
 test('ordinary strokes do not validate the workspace in pointerup; hand can move despite a draft',()=>{
  const s=readFileSync(new URL('../dist/paper-editor.js',import.meta.url),'utf8');
  assert.match(s,/queueStroke\(stroke\);return;/);
- assert.match(s,/flushInk\(\);\},750\)/);
+ assert.match(s,/flushInk\(\);\},PAPER_IDLE_MS\)/);
  const down=s.slice(s.indexOf(' function pointerDown(e){'),s.indexOf(' function pointerMove(e){'));
  assert.ok(down.indexOf("if(tool==='hand'||unsaved&&e.pointerType==='touch'")<down.indexOf("if(unsaved){say(draftReason,true);return;}"));
  assert.match(s,/if\(dragPointer&&gesture\?\.kind==='move'\)pointerMove\(dragPointer\)/);

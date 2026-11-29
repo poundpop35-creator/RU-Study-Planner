@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261129-safe-merge'); }
+try { await import('./app.js?v=20261129-quiet'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
