@@ -1,3 +1,4 @@
+import {PAGE_H,MAX_CANVAS_HEIGHT,inkPadding} from './paper-core.js?v=20261124-tips';
 // One entry holds only the affected page, including its ID and insertion position.
 // Changes on other pages are preserved. A changed target is never overwritten.
 export function notebookHistory(limit=40){
@@ -10,9 +11,30 @@ export function notebookHistory(limit=40){
   bytes+=item.bytes;undo.push(item);redo.length=0;
   while(undo.length>limit||(undo.length>1&&bytes>4000000))bytes-=undo.shift().bytes;
  }
+ function recordAppends(before,after,index){
+  const n=before.objects.length,m=after.objects.length;
+  if(m===n)return same(before,after);
+  const snapshot=(count,height)=>({...after,...(after.height===undefined?{}:{height}),objects:after.objects.slice(0,count)});
+  if(m<n||!same(before,snapshot(n,before.height)))return false;
+  let height=before.height;
+  const batch=[];
+  const weight=Math.ceil(JSON.stringify(after).length/(m-n))+64;
+  for(let count=n+1;count<=m;count++){
+   const o=after.objects[count-1];if(o.type!=='stroke')return false;
+   const oldHeight=height;
+   if(height!==undefined)height=Math.min(MAX_CANVAS_HEIGHT,Math.max(height,PAGE_H,Math.ceil((o.y+o.h+inkPadding(o))/PAGE_H)*PAGE_H));
+   batch.push({append:true,page:after,count,oldHeight,height,index,whole:false,bytes:weight});
+  }
+  if(!same(after,snapshot(m,height)))return false;
+  redo.length=0;
+  for(const item of batch){undo.push(item);bytes+=item.bytes;while(undo.length>limit||(undo.length>1&&bytes>4000000))bytes-=undo.shift().bytes;}
+  return true;
+ }
  function apply(pages,back,save){
   const from=back?undo:redo,to=back?redo:undo,item=from.at(-1);if(!item)return;
-  const expected=JSON.parse(back?item.afterJSON:item.beforeJSON),newPage=JSON.parse(back?item.beforeJSON:item.afterJSON);
+  const snap=(count,height)=>({...item.page,...(item.page.height===undefined?{}:{height}),objects:item.page.objects.slice(0,count)});
+  const expected=item.append?snap(back?item.count:item.count-1,back?item.height:item.oldHeight):JSON.parse(back?item.afterJSON:item.beforeJSON);
+  const newPage=item.append?snap(back?item.count-1:item.count,back?item.oldHeight:item.height):JSON.parse(back?item.beforeJSON:item.afterJSON);
   if(item.whole){
    if(!same(pages,expected.pages))throw Error('สมุดเปลี่ยนไปแล้ว จึงไม่ย้อนทับข้อมูลใหม่');
    if(save(structuredClone(newPage.pages),newPage.pages[0].id,newPage.version)){
@@ -31,6 +53,6 @@ export function notebookHistory(limit=40){
   if(!save(next,focus))return;
   from.pop();to.push(item);bytes+=(back?-1:1)*item.bytes;
  }
- return {record,apply,clear(){undo.length=0;redo.length=0;bytes=0;},
+ return {record,recordAppends,apply,clear(){undo.length=0;redo.length=0;bytes=0;},
   get canUndo(){return undo.length>0},get canRedo(){return redo.length>0}};
 }

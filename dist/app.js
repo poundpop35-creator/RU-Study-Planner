@@ -13,7 +13,7 @@ import {examEvidenceTable,examEvidenceCard,readingExamFormats,registrationExam} 
 import {sections,sectionFor,sectionTabs} from './navigation.js';
 import {prepNotice,classroomPage} from './study-sections.js?v=20261125-auto-coursebooks';
 import {createStudySpace} from './study-space.js?v=20261125-canonicalpdf';
-import {notebookPage,notePage,mountEditor,refreshPaper,destroyEditor,notebookAction,notebookSearch,notebookFilter,importNotebook} from './notebook-view.js?v=20261129-group-performance';
+import {notebookPage,notePage,mountEditor,refreshPaper,destroyEditor,notebookAction,notebookSearch,notebookFilter,importNotebook} from './notebook-view.js?v=20261129-fastink';
 import {accountPage,accountAction} from './account-view.js?v=20261116-shared';
 import {courseResources,resourcesPage} from './resources-view.js?v=20261027c';
 import {calendarPage,calendarAction,calendarCourse,calendarDownload,lectureInfo} from './calendar-view.js?v=balanced-friday-replays-20261120';
@@ -227,7 +227,7 @@ function render(keepScroll=false){
  main.innerHTML=inReader?examReader():sectionTabs(currentView)+({home,debt:()=>{adoptLocalDebt();if(!info.hydrated&&info.phase==='loading')return '<section class="panel" role="status">กำลังโหลดแผนหนี้และประวัติการจ่ายของพื้นที่นี้…</section>';if(!info.hydrated||!info.canEdit)return '<section class="panel" role="status">ยังโหลดแผนหนี้จากพื้นที่ออนไลน์ไม่เสร็จ กรุณาตรวจสถานะการเชื่อมต่อและลองเปิดใหม่</section>';const latest=updatedPage(debtStore,currentId,info.canEdit);return latest??('<section class="panel" role="alert"><h2>ยังไม่พบแผนหนี้ฉบับล่าสุด</h2><p>ไม่แสดงแผนเก่าและยอดค้างเก่าที่อาจผิด กรุณาตรวจพื้นที่ซิงก์ หรือนำเข้าแผนฉบับใหม่</p></section>'+importPanel());},practice:examPage,documents:()=>documentsPage(currentId),courses:courseLibrary,classroom:()=>classroomPage(studySpace),course:()=>coursePage(currentId),prep:examPage,lesson:()=>lessonPage(currentId),review,plan,registration,calendar:()=>calendarPage(state,info.canEdit),menu:menuPage,exams:examPage,notes,note:()=>notePage(studySpace,currentId),account:()=>accountPage(studySpace),resources:()=>resourcesPage(state),about,settings,awards}[currentView]||missing)();
  if(inReader)closeExamReader=mountExamReader(main.querySelector('#exam-reader'));
  fresh=null;
- if(typeof document.querySelectorAll==='function')document.querySelectorAll('[data-sync-status]').forEach(el=>{el.textContent=info.status;if(el.classList?.contains('paper-cloud'))el.dataset.phase=info.phase;});
+ if(typeof document.querySelectorAll==='function')document.querySelectorAll('[data-sync-status]').forEach(el=>{if(el.classList?.contains('paper-cloud')&&el.closest?.('.paper-has-draft,.paper-ink-pending'))return;el.textContent=info.status;if(el.classList?.contains('paper-cloud'))el.dataset.phase=info.phase;});
  document.title=`${currentView==='lesson'?(lessonById(currentId)?.title||'บทเรียน'):document.querySelector('#breadcrumb').textContent} · RU Study Planner`;
  if(info.canEdit&&currentView==='note'&&typeof window.location!=='undefined')mountEditor(studySpace,currentId);
  if(keepScroll)window.scrollTo(0,oldY);else window.scrollTo(0,0);
@@ -425,7 +425,7 @@ document.addEventListener('change',async event=>{const el=event.target;
 // Remember whether the plan tools are open, so ticking a block or changing the date does not fold them away.
 document.addEventListener('toggle',event=>{if(event.target?.classList?.contains('plan-tools'))planToolsOpen=event.target.open;},true);
 studySpace=createStudySpace({storage,progress:state,onProgress:value=>{state=validateState(value);locked=false;},onChange:()=>{if(currentView==='note'&&refreshPaper(studySpace,currentId))return;render(true);},onStatus:info=>{
- if(typeof document.querySelectorAll==='function')document.querySelectorAll('[data-sync-status]').forEach(el=>{el.textContent=info.status;if(el.classList?.contains('paper-cloud'))el.dataset.phase=info.phase;});
+ if(typeof document.querySelectorAll==='function')document.querySelectorAll('[data-sync-status]').forEach(el=>{if(el.classList?.contains('paper-cloud')&&el.closest?.('.paper-has-draft,.paper-ink-pending'))return;el.textContent=info.status;if(el.classList?.contains('paper-cloud'))el.dataset.phase=info.phase;});
  const bar=document.getElementById('cloud-status-bar');if(bar){bar.dataset.phase=info.phase;bar.hidden=false;}
  for(const id of ['note-status','rich-note-status']){const el=document.getElementById(id);if(el)el.textContent=info.status;}
  storageWarning(info.cacheWarning);
