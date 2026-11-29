@@ -195,6 +195,23 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   if(gesture?.kind==='stroke'){
    let layer=svg.querySelector('[data-live-ink]');
    if(!layer){layer=document.createElementNS('http://www.w3.org/2000/svg','g');layer.setAttribute('data-live-ink','');layer.setAttribute('pointer-events','none');svg.append(layer);}
+   if(!gesture.snap&&gesture.tool==='pen'&&['fine','marker'].includes(gesture.tip)){
+    // Freeze completed chunks; only the last few samples change each frame.
+    const g=gesture;
+    if(g.liveLayer!==layer||g.liveSnap){
+     layer.replaceChildren();g.liveLayer=layer;g.liveStart=0;g.liveTail=null;g.liveSnap=false;
+    }
+    layer.setAttribute('opacity',String(g.opacity??1));
+    const renderChunk=(start,end)=>objectSVG(strokeObject(g.points.slice(start,end),{tool:g.tool,tip:g.tip,width:g.width,color:g.color,opacity:1}),images);
+    g.liveTail?.remove();
+    while(g.points.length-g.liveStart>65){
+     layer.insertAdjacentHTML('beforeend',renderChunk(g.liveStart,g.liveStart+65));
+     g.liveStart+=64;
+    }
+    layer.insertAdjacentHTML('beforeend',renderChunk(g.liveStart,g.points.length));
+    g.liveTail=layer.lastElementChild;return;
+   }
+   gesture.liveSnap=true;layer.removeAttribute('opacity');
    layer.innerHTML=gesture.snap?objectSVG(gesture.snap,images):objectSVG(strokeObject(gesture.points,{tool:gesture.tool,color:gesture.color,width:gesture.width,...(gesture.tip?{tip:gesture.tip,opacity:gesture.opacity}:{})}),images);
    return;
   }
@@ -400,8 +417,8 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   $('#paper-zoom').textContent=Math.round(zoom*100)+'%';
  }
  function zoomAt(next,cx=viewport.clientWidth/2,cy=viewport.clientHeight/2){const old=scale,x=(viewport.scrollLeft+cx)/old,y=(viewport.scrollTop+cy)/old;zoom=Math.min(4,Math.max(.5,next));sizing();viewport.scrollLeft=x*scale-cx;viewport.scrollTop=y*scale-cy;}
- function point(e){
-  const r=svg.getBoundingClientRect(),h=model.version===2?virtualHeight:PAGE_H;
+ function point(e,r=svg.getBoundingClientRect()){
+  const h=model.version===2?virtualHeight:PAGE_H;
   return {x:Math.max(0,Math.min(canvasWidth(),(e.clientX-r.left)/r.width*canvasWidth())),
    y:Math.max(0,Math.min(h,(e.clientY-r.top)/r.height*h))};
  }
@@ -1921,8 +1938,9 @@ bind(rich,'keyup',()=>{
   if(gesture.kind==='shape'){
    gesture.object=makeShape(gesture.id,gesture.shape,gesture.start,gesture.join?snapLinePoint(p,page().objects,10/scale):p,gesture.color,gesture.width,gesture.lineStyle);
   }else if(gesture.kind==='stroke'){
-   for(const sample of e.getCoalescedEvents?.()?.length?e.getCoalescedEvents():[e]){
-    const pt=point(sample),target=gesture.rulerEdge?rulerProject(pt,ruler,gesture.rulerEdge):pt,last=gesture.points.at(-1);
+   const samples=e.getCoalescedEvents?.(),rect=svg.getBoundingClientRect();
+   for(const sample of samples?.length?samples:[e]){
+    const pt=point(sample,rect),target=gesture.rulerEdge?rulerProject(pt,ruler,gesture.rulerEdge):pt,last=gesture.points.at(-1);
     if(Math.hypot(target.x-last[0],target.y-last[1])>=1.2&&gesture.points.length<12000)gesture.points.push([target.x,target.y,sample.pointerType==='pen'&&sample.pressure>0?sample.pressure:.5]);
    }
    scheduleSmartHold(gesture);
