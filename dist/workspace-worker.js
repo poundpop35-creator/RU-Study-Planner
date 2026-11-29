@@ -1,3 +1,4 @@
+import {snapshotDigest} from './sync-receipt.js?v=20261129-clear-sync';
 import {validateEnvelope,referencedImages} from './notebook-core.js?v=20261124-tips';
 import {validateState} from './core.js?v=balanced-friday-replays-20261120';
 let dbPromise;
@@ -17,7 +18,7 @@ self.onmessage=async({data:m})=>{
   if(m.kind==='prepare'){
    const snapshot=validateEnvelope(m.payload,validateState),serialized=JSON.stringify(snapshot);
    if(new TextEncoder().encode(serialized).byteLength>3800000)throw Error('พื้นที่ข้อมูลใกล้เต็มแล้ว กรุณาส่งออกสำรองก่อนเพิ่มงาน');
-   result={body:'{"expected_revision":'+m.revision+',"new_payload":'+serialized+'}',images:[...referencedImages(snapshot.notebook)]};
+   result={body:'{"expected_revision":'+m.revision+',"new_payload":'+serialized+'}',images:[...referencedImages(snapshot.notebook)],hash:await snapshotDigest(snapshot).catch(()=>null)};
   }else if(m.kind==='journal')result=await journal(m.key,m.value);
   else if(m.kind==='readJournal')result=await readJournal(m.prefixes);
   else throw Error('unknown work');

@@ -1,6 +1,6 @@
 import {snapshotDigest,receiptStore} from './sync-receipt.js?v=20261129-clear-sync';
 import {samePaperValue} from './paper-core.js?v=20261129-safe-merge';
-import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261129-local-first2';
+import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261129-clear-sync';
 import {protectsNote} from './course-notebook.js?v=20261125-canonicalpdf';
 import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261129-local-first';
 import {accountClient,lookupAccount,sessionKey} from './notebook-account.js';
@@ -73,9 +73,9 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
     }
     if(acknowledged){
      revision=remote.revision;lastSync=remote.updated_at;
-     dirty=!samePaperValue(payload,incoming);clearAttempt();persist();
+     dirty=!samePaperValue(payload,incoming);if(persist())clearAttempt();
     }else if(dirty&&samePaperValue(incoming,payload)){
-     revision=remote.revision;lastSync=remote.updated_at;dirty=false;clearAttempt();persist();
+     revision=remote.revision;lastSync=remote.updated_at;dirty=false;if(persist())clearAttempt();
     }else{
      const staleCache=!dirty&&!samePaperValue(incoming,payload);
      if(remote.revision!==revision||staleCache){
@@ -99,14 +99,13 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
     }
     // Capture the submitted data, not the subsequently edited workspace.
     if(automatic&&!force&&!canAutoSync()){setStatus('เก็บงานแล้ว · รอจังหวะพักเพื่อซิงก์','pending');return;}
-    const sent=prepared?JSON.parse(prepared.body).new_payload:snapshot;
-    const hash=await snapshotDigest(sent).catch(()=>null);if(ticket!==epoch)return;
+    const hash=prepared?prepared.hash:await snapshotDigest(snapshot).catch(()=>null);if(ticket!==epoch)return;
     if(automatic&&!force&&!canAutoSync()){setStatus('เก็บงานแล้ว · รอจังหวะพักเพื่อซิงก์','pending');return;}
     pendingAttempt=prepared?{revision:expectedRevision,body:prepared.body}:{revision:expectedRevision,snapshot};
     receipt=hash?{revision:expectedRevision,hash}:null;
     if(receipt)receiptCache().write(receipt);else receiptCache().clear();
     const {data,error}=await (prepared?client.rpcPrepared(prepared.body):client.rpc('ru_study_save_workspace',{expected_revision:expectedRevision,new_payload:snapshot}));if(error)throw error;if(ticket!==epoch)return;
-    revision=data.revision;lastSync=data.updated_at;dirty=edit!==savedEdit;clearAttempt();persist();
+    revision=data.revision;lastSync=data.updated_at;dirty=edit!==savedEdit;if(persist())clearAttempt();
    }
    setStatus(dirty?'กำลังรอบันทึกใน Supabase…':lastSync?'บันทึกใน Supabase แล้ว':'เชื่อมต่อ Supabase แล้ว',dirty?'pending':'saved');
   }catch(err){

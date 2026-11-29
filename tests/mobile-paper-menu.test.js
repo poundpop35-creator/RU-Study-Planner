@@ -11,7 +11,7 @@ test('mobile overflow menu anchors to full header with both edges inside viewpor
  assert.match(css,/min-width:0;width:auto/);
  assert.match(css,/overflow:auto;overscroll-behavior:contain/);
  assert.match(css,/min-height:44px/);
- assert.match(read('index.html'),/paper\.css\?v=20261126-mobile-menu/);
+ assert.match(read('index.html'),/paper\.css\?v=20261129-clear-sync/);
 });
 test('overflow menu closes when tapping outside, invoking action or pressing Escape',()=>{
  const js=read('paper-editor.js');
