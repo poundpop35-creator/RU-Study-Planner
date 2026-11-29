@@ -19,7 +19,8 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  let membership={},migrationWarning='';
  let scope='guest',user=null,client=null,revision=0,dirty=false,conflict=false,timer,poll,busy=false,epoch=0,edit=0,locked=false,initialized=false,hydrated=false,disposed=false;
  let status='กำลังเชื่อมต่อพื้นที่เรียน…',phase='loading',lastSync='',providers={},cacheWarning='',payload=empty(),subscription;
- const uploaded=new Set(),removeListeners=[];
+ const uploaded=new Set(),removeListeners=[];let autoSyncGuard=null;
+ const canAutoSync=()=>!autoSyncGuard||autoSyncGuard();
  function notify(){onStatus(api.info());}
  function setStatus(text,state){status=text;phase=state;notify();}
  function cacheBackup(suffix,value){try{storage.setItem(workspaceKey(scope)+':'+suffix+':'+Date.now(),JSON.stringify(value));return true;}catch{return false;}}
@@ -37,12 +38,14 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  function changed(){requireAccount();edit++;dirty=true;persist();setStatus('กำลังรอบันทึกใน Supabase…','pending');schedule();return true;}
  async function fetchRemote(uid){const {data,error}=await client.from('ru_study_workspaces').select('payload,revision,updated_at').eq('user_id',uid).maybeSingle();if(error)throw error;return data;}
  async function upload(id,blob,uid){const {error}=await client.storage.from('ru-study-notes').upload(uid+'/'+id,blob,{contentType:blob.type,upsert:false});if(error&&!['409','Duplicate'].includes(String(error.statusCode||error.error))&&!/already exists|duplicate/i.test(error.message||''))throw error;}
- async function sync(){
+ async function sync(force=false){
   if(!user||!client||busy||conflict||disposed)return;
+  if(!force&&hydrated&&!canAutoSync()){if(dirty)schedule();return;}
   const ticket=epoch,uid=user.id,wasHydrated=hydrated;busy=true;clearTimeout(timer);
   if(dirty||!wasHydrated)setStatus(dirty?'กำลังบันทึกใน Supabase…':'กำลังตรวจข้อมูลจาก Supabase…',dirty?'saving':'loading');
   try{
    const remote=await fetchRemote(uid);if(ticket!==epoch)return;
+   if(!force&&wasHydrated&&!canAutoSync()){setStatus(dirty?'เก็บงานแล้ว · รอจังหวะพักเพื่อซิงก์':'เชื่อมต่อ Supabase แล้ว',dirty?'pending':'saved');return;}
    if(remote){
     const incoming=validateEnvelope(remote.payload,validateState);
     referencedImages(incoming.notebook).forEach(id=>uploaded.add(id));
@@ -117,6 +120,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   dispose(){disposed=true;clearTimeout(timer);clearInterval(poll);epoch++;subscription?.unsubscribe();removeListeners.forEach(fn=>fn());},
   info:()=>({scope,user,shared:!!client?.shared,accountEmail:membership.email,linked:!!membership.key,status,phase,lastSync,dirty,busy,conflict,locked,personal:!!client?.personal,providers,ready:!!client,initialized,hydrated,canEdit:!!user&&hydrated&&!locked,cacheWarning:migrationWarning||(client?.access?.().remembered===false?'เครื่องนี้จำลิงก์ส่วนตัวไม่ได้ กรุณาคัดลอกลิงก์ในเมนูข้อมูลไว้ก่อนปิดแอป':cacheWarning)}),
   access:()=>client?.access?.()||null,
+  setAutoSyncGuard(fn){autoSyncGuard=fn;return ()=>{if(autoSyncGuard===fn){autoSyncGuard=null;if(dirty)schedule();}};},
   notebook:()=>payload.notebook,
   snapshot:()=>clone(payload),
   requireAccount,
@@ -129,7 +133,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
     while(busy){if(Date.now()>deadline)throw Error('การบันทึกใช้เวลานาน กรุณาตรวจการเชื่อมต่อ');await new Promise(resolve=>setTimeout(resolve,50));}
     if(ticket!==epoch||disposed)throw Error('พื้นที่เปลี่ยน กรุณาเปิดโน้ตใหม่');
     if(conflict||locked)throw Error(status);
-    await sync();if(ticket!==epoch||disposed)throw Error('พื้นที่เปลี่ยน กรุณาเปิดโน้ตใหม่');if(conflict||locked||phase==='error')throw Error(status);
+    await sync(true);if(ticket!==epoch||disposed)throw Error('พื้นที่เปลี่ยน กรุณาเปิดโน้ตใหม่');if(conflict||locked||phase==='error')throw Error(status);
     if(Date.now()>deadline)throw Error('ยังบันทึกไม่เสร็จ กรุณาลองอีกครั้ง');
    }while(dirty||busy);
   },

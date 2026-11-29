@@ -1,5 +1,6 @@
+import {paperIdle,PAPER_IDLE_MS} from './paper-idle.js?v=20261129-quiet';
 import {inkQueue,addInkSample,appendQueuedInk} from './paper-ink-queue.js?v=20261129-fastink';
-import {createPaperDrawCache} from './paper-draw-cache.js?v=20261129-safe-merge';
+import {createPaperDrawCache} from './paper-draw-cache.js?v=20261129-quiet';
 import {PEN_TIPS,tipSettings,validTip} from './paper-pen-tips.js?v=20261129-smooth-nib';
 import {paperColors} from './paper-colors.js?v=20261124-seven-colors';
 import {notebookHistory} from './paper-page-history.js?v=20261129-safe-merge';
@@ -45,7 +46,8 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   },550);
  }
  let storedBase=copy(initial),lastStored=JSON.stringify(note.paper||null),pendingRemote=false,draftBase=null;
- let cachedPage=null,cachedContent='',cachedRenderHeight=-1,imageVersion=0,cachedImageVersion=-1;
+ let cachedPage=null,cachedContent='',cachedBackground='',cachedBackgroundKey='',imageVersion=0,cachedImageVersion=-1;
+ let committedRef=note.paper;
  const scope=space.info().scope,images=new Map(),loading=new Set(),history=notebookHistory(),events=[],pointers=new Map();
  const draftKey='ru-paper-draft:'+scope+':'+id;
  const ink=inkQueue((()=>{try{return localStorage;}catch{return null;}})(),'ru-paper-ink:'+scope+':'+id+':');let inkTimer=0,inkStorageFailed=false,draftReason='';
@@ -156,15 +158,18 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   cloud.dataset.phase=unsaved||inkStorageFailed?'error':ink.entries.length?'pending':info.phase;
  }
  const say=(text,bad=false)=>{const el=$('#paper-hint');el.textContent=unsaved?(draftReason||'มีงานที่บันทึกไม่สำเร็จ')+' · กดบันทึกงานหรือสำรองงานค้าง':text;el.classList.toggle('error',bad||!!unsaved);syncLocalStatus();};
- function scheduleInk(){clearTimeout(inkTimer);inkTimer=setTimeout(()=>{if(closed)return;if(gesture||editing){scheduleInk();return;}flushInk();},750);}
+ const idle=paperIdle({active:()=>!!(gesture||editing||pointers.size||navigationTouches.size)});
+ const releaseSyncGuard=space.setAutoSyncGuard?.(()=>idle.ready());
+ function activity(){idle.touch();if(ink.entries.length)scheduleInk();}
+ function scheduleInk(){clearTimeout(inkTimer);inkTimer=setTimeout(()=>{if(closed)return;if(!idle.ready()){scheduleInk();return;}flushInk();},PAPER_IDLE_MS);}
  function queueStroke(stroke){
   if(!ink.append(pageId,model.version,stroke))inkStorageFailed=true;
   // Commit only this SVG stroke; the settled sheet stays mounted.
   svg.querySelector('[data-live-ink]')?.remove();
   pendingInkLayer.insertAdjacentHTML('beforeend',objectSVG(stroke,images));
   $('[data-paper="undo"]').disabled=false;
-  say(inkStorageFailed?'เก็บลายมือในหน่วยความจำ · อย่าปิดจนกว่าจะบันทึกสำเร็จ':'กำลังจด · บันทึกอัตโนมัติเมื่อพัก');
-  scheduleInk();
+  if(ink.entries.length===1||inkStorageFailed)say(inkStorageFailed?'เก็บลายมือในหน่วยความจำ · อย่าปิดจนกว่าจะบันทึกสำเร็จ':'เก็บลายมือในเครื่องแล้ว · ซิงก์เมื่อพัก');
+  activity();
  }
  function flushInk(){
   clearTimeout(inkTimer);inkTimer=0;if(!ink.entries.length)return true;
@@ -175,7 +180,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
    next=appendQueuedInk(unsaved||model,ink.entries);
    if(next.version===2)for(const p of next.pages)p.height=Math.max(pageHeight(p),continuousContentHeight(p));
   }catch(err){draftReason=err.message;unsaved??=copy(model);draftBase??=copy(model);say(draftReason,true);return false;}
-  if(!persist(next,false))return false;
+  if(!persist(next,false,[],true))return false;
   // Record individual strokes for undo, without serializing the whole page per stroke.
   try{for(const p of model.pages){const prior=before.pages.find(v=>v.id===p.id);if(prior&&!history.recordAppends(prior,p,before.pages.indexOf(prior)))history.clear();}}catch{history.clear();}
   // Do not erase the stroke journal if the workspace recovery cache failed.
@@ -199,7 +204,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  const selectIds=ids=>expandSelection(page().objects,ids);
  const currentNote=()=>space.notebook().notes.find(n=>n.id===id);
  const writable=()=>{const i=space.info();if(i.scope!==scope||!i.canEdit)throw Error('ยังเชื่อมต่อพื้นที่จดไม่ได้ กรุณารอหรือลองเชื่อมต่อใหม่');if(i.conflict)throw Error('มีการแก้พร้อมกัน เปิด “ข้อมูลและการซิงก์” เพื่อเลือกฉบับก่อน');};
- function persist(next,record=true,attachments=[]){
+ function persist(next,record=true,attachments=[],inkOnly=false){
   let previous,before,oldPages,added,removed,after;
   const proposed=next;
   try{
@@ -208,14 +213,14 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
    next=validatePaper(next);previous=model;before=page();oldPages=model.pages;
    added=next.pages.find(p=>!oldPages.some(old=>old.id===p.id));
    removed=oldPages.find(p=>!next.pages.some(now=>now.id===p.id));
-   const current=live.paper?paperFor(live):storedBase,base=draftBase||storedBase;
+   const current=live.paper&&live.paper!==committedRef?paperFor(live):storedBase,base=draftBase||storedBase;
    if(!samePaperValue(current,base))next=mergePaper(base,next,current);
    assertLinkedHeadings(live.paper,next);
-   const book=copy(space.notebook()),target=book.notes.find(n=>n.id===id);target.paper=next;target.updatedAt=new Date().toISOString();
+   const oldBook=space.notebook(),target={...live,paper:next,updatedAt:new Date().toISOString()},book={...oldBook,notes:oldBook.notes.map(n=>n.id===id?target:n)};
    if(attachments.length){const existing=new Set((target.files||[]).map(f=>f.id));target.files=[...(target.files||[]),...attachments.filter(f=>!existing.has(f.id))];}
    // A render/history exception after commit must not become a false unsaved draft.
    const serialized=JSON.stringify(next);after=next.pages.find(p=>p.id===before.id);
-   space.saveNotebook(book);model=next;storedBase=copy(next);lastStored=serialized;unsaved=null;draftBase=null;draftReason='';try{localStorage.removeItem(draftKey);}catch{}
+   space.saveNotebook(book);model=next;storedBase=next;committedRef=currentNote()?.paper;lastStored=serialized;unsaved=null;draftBase=null;draftReason='';try{localStorage.removeItem(draftKey);}catch{}
   }catch(err){
    draftBase??=copy(storedBase);unsaved=copy(proposed);draftReason=err.message||'บันทึกสมุดไม่สำเร็จ';
    try{localStorage.setItem(draftKey,JSON.stringify({paper:unsaved,base:draftBase,reason:draftReason}));}catch{}
@@ -226,7 +231,13 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
    else if(record){if(added)history.record(null,added,next.pages.findIndex(p=>p.id===added.id));else if(removed)history.record(removed,null,oldPages.indexOf(removed));else if(after)history.record(before,after,oldPages.indexOf(before));}
    if(!model.pages.some(p=>p.id===pageId))pageId=model.pages[0].id;
    if(continuous())ensureCanvasHeight(pageHeight(page()),PAGE_H);
-   say('บันทึกอัตโนมัติ · ปุ่มบันทึกงานใช้สั่งบันทึกทันที');draw();thumbs();return true;
+   // On an append-only checkpoint reuse the already settled SVG nodes.
+   const now=page(),n=before.objects.length;
+   if(inkOnly&&cachedPage===before&&cachedImageVersion===imageVersion&&now.id===before.id&&now.objects.length>=n&&samePaperValue(before,{...now,...(before.height===undefined?{}:{height:before.height}),objects:now.objects.slice(0,n)})){
+    const markup=objectMarkup(now.objects.slice(n));
+    if(drawCache.append(cachedContent,markup)){cachedContent+=markup;cachedPage=now;}
+   }
+   say('เก็บสมุดแล้ว · รอซิงก์ออนไลน์');draw();thumbs();return true;
   }catch(err){say('เก็บข้อมูลแล้ว แต่แสดงผลหรือประวัติผิดพลาด: '+err.message,true);scheduleDraw();return true;}
  }
  function change(fn,attachments=[]){
@@ -243,6 +254,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   return persist(next,true,attachments);
  }
  function scheduleDraw(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;draw();});}
+ const objectMarkup=objects=>objects.map(o=>'<g data-paper-item="'+esc(o.id)+'">'+objectSVG(o,images)+'</g>').join('');
  function draw(){
   // Keep the settled page and controls mounted while only the live ink changes.
   if(gesture?.kind==='stroke'){
@@ -275,9 +287,12 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
    virtualHeight=Math.min(MAX_CANVAS_HEIGHT,pageHeight(p)+PAGE_H);sizing();
   }
   const renderHeight=model.version===2?virtualHeight:PAGE_H;
-  if(cachedPage!==p||cachedImageVersion!==imageVersion||cachedRenderHeight!==renderHeight){
-   cachedContent=pageSVG(p,images,'paper-lines',renderHeight,canvasWidth(),false,true);
-   cachedPage=p;cachedImageVersion=imageVersion;cachedRenderHeight=renderHeight;
+  if(cachedPage!==p||cachedImageVersion!==imageVersion){
+   cachedContent=objectMarkup(p.objects);cachedPage=p;cachedImageVersion=imageVersion;
+  }
+  const backgroundKey=JSON.stringify([p.template,p.sections||[],renderHeight,canvasWidth()]);
+  if(backgroundKey!==cachedBackgroundKey){
+   cachedBackground=pageSVG({...p,objects:[]},images,'paper-lines',renderHeight,canvasWidth());cachedBackgroundKey=backgroundKey;
   }
   let content=cachedContent;
   if(editing&&scribbleActive){
@@ -286,11 +301,11 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
     h:editing.paperHeight||editing.object.h};
    const objects=p.objects.some(o=>o.id===editing.id)
      ?p.objects.map(o=>o.id===editing.id?preview:o):[...p.objects,preview];
-   content=pageSVG({...p,objects},images,'paper-lines',renderHeight,canvasWidth());
-  }else if(editing)content=pageSVG({...p,objects:p.objects.filter(o=>o.id!==editing.id)},images,'paper-lines',renderHeight,canvasWidth());
+   content=objectMarkup(objects);
+  }else if(editing)content=objectMarkup(p.objects.filter(o=>o.id!==editing.id));
   const visible=gesture?.preview||p.objects;
-  const movingGroup=gesture?.kind==='move'&&selected.size>1&&gesture.groupDelta&&gesture.preview&&!editing;
-  if(gesture?.preview&&!movingGroup)content=pageSVG({...p,objects:visible},images,'paper-lines',renderHeight,canvasWidth());
+  const movingGroup=gesture?.kind==='move'&&gesture.groupDelta&&gesture.preview&&!editing;
+  if(gesture?.preview&&!movingGroup)content=objectMarkup(visible);
   let decorations=gesture?.kind==='shape'&&gesture.object?objectSVG(gesture.object):'';
   const chosen=visible.filter(o=>selected.has(o.id)),box=bounds(chosen);
   const groupState=selectionGroupState(visible,selected);
@@ -302,7 +317,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   if(showA4)decorations+=printBoundaryGuides(renderHeight,canvasWidth());
   decorations+=rulerSVG(ruler);
   if(gesture?.kind==='lasso')decorations+=`<path d="${gesture.points.map((p,i)=>(i?'L':'M')+p.x+' '+p.y).join(' ')}" fill="#3155d910" stroke="#3155d9" stroke-width="2" stroke-dasharray="6 4"/>`;
-  drawCache.render(content,decorations);
+  drawCache.render(content,decorations,cachedBackground);
   if(movingGroup){drawCache.translate(selected,gesture.groupDelta);return;}
   tableUI.sync(!multiSelect&&['select','text'].includes(tool)&&!gesture&&singleTable);svg.dataset.tool=tool;root.dataset.paperTool=tool;
   updateContextToolBar();
@@ -480,7 +495,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  }
  function extendVisibleCanvas(){
   if(closed||model.version!==2)return;
-  if(virtualWidth<PAGE_W*250&&(viewport.scrollLeft+viewport.clientWidth)/scale>virtualWidth-PAGE_W*.3){virtualWidth+=PAGE_W;cachedPage=null;sizing();scheduleDraw();}
+  if(virtualWidth<PAGE_W*250&&(viewport.scrollLeft+viewport.clientWidth)/scale>virtualWidth-PAGE_W*.3){virtualWidth+=PAGE_W;sizing();scheduleDraw();}
   if(virtualHeight>=MAX_CANVAS_HEIGHT)return;
   // Blank space is virtual: browsing down never writes a new page to
   // Supabase. Only ink/text actually placed below gets persisted.
@@ -489,7 +504,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   virtualHeight=Math.min(MAX_CANVAS_HEIGHT,virtualHeight+PAGE_H);
   sizing();scheduleDraw();
  }
- bind(viewport,'scroll',extendVisibleCanvas,{passive:true});
+ bind(viewport,'scroll',()=>{activity();extendVisibleCanvas();},{passive:true});
  function syncPenWidthControls(){
   const highlight=tool==='highlight',value=highlight?highlighterSize:width,settings=inkTool()?PEN_TIPS[tip]:PEN_TIPS.fine,wide=settings.max===40;
   const slider=$('#paper-width'),preview=$('#paper-pen-preview');
@@ -1816,7 +1831,7 @@ bind(rich,'keyup',()=>{
  function stopEdgeScroll(){cancelAnimationFrame(edgeFrame);edgeFrame=0;dragPointer=null;}
  function edgeScroll(){
   edgeFrame=0;
-  if(!dragPointer||gesture?.kind!=='move'||closed)return;
+  if(!dragPointer||gesture?.kind!=='move'||closed||navigationTouches.size)return;
   const r=viewport.getBoundingClientRect(),e=dragPointer;
   const speed=(n,lo,hi)=>n<lo+48?-Math.min(18,(lo+48-n)/3):n>hi-48?Math.min(18,(n-hi+48)/3):0;
   const dx=speed(e.clientX,r.left,r.right),dy=speed(e.clientY,r.top,r.bottom);
@@ -1839,10 +1854,11 @@ bind(rich,'keyup',()=>{
   if(dragPointer&&gesture?.kind==='move')pointerMove(dragPointer);
  }
  function pointerDown(e){
+  activity();
   // Navigation touches remain independent of a Pencil object drag.
   if(e.pointerType==='pen'&&gesture?.fingerObject){e.preventDefault();return;}
   if(e.pointerType==='pen'&&finger){finger=false;syncInputControls();}
-  if(e.pointerType==='touch'&&(!finger||unsaved||gesture?.kind==='move'&&[...pointers.values()].some(p=>p.pointerType==='pen'))&&tool!=='text'){
+  if(e.pointerType==='touch'&&(!finger||unsaved||gesture?.kind==='move'&&[...pointers.values()].some(p=>p.pointerType==='pen'))&&(tool!=='text'||gesture?.kind==='move')){
    e.preventDefault();
    // Large contacts are likely a resting palm; small contacts can navigate.
    if(palmGuard&&Math.min(e.width||0,e.height||0)>90)return;
@@ -1967,6 +1983,7 @@ bind(rich,'keyup',()=>{
   scheduleDraw();
  }
  function pointerMove(e){
+  if(navigationTouches.has(e.pointerId)||pointers.has(e.pointerId))activity();
   if(navigationTouches.has(e.pointerId)){e.preventDefault();moveNavigation(e);return;}
   if(gesture?.kind==='move'&&pointers.has(e.pointerId)){
    dragPointer={pointerId:e.pointerId,pointerType:e.pointerType,clientX:e.clientX,clientY:e.clientY,preventDefault(){}};
@@ -2018,7 +2035,9 @@ bind(rich,'keyup',()=>{
     const moved={...o,x:Math.max(-PAGE_W,-o.w/2,Math.min(canvasWidth()-o.w/2,o.x+p.x-gesture.start.x)),y:Math.max(-PAGE_H,-o.h/2,Math.min(canvasLimit()-o.h/2,o.y+p.y-gesture.start.y))};
     ensureCanvasHeight(moved.y+moved.h);
     const snapped=selected.size===1?snapMovedLine(moved,targets,10/scale):moved;
-    return {...snapped,x:Math.max(-PAGE_W,snapped.x),y:Math.max(-PAGE_H,Math.min(canvasLimit()-snapped.h,snapped.y))};
+    const result={...snapped,x:Math.max(-PAGE_W,snapped.x),y:Math.max(-PAGE_H,Math.min(canvasLimit()-snapped.h,snapped.y))};
+    if(result.w===o.w&&result.h===o.h)gesture.groupDelta={x:result.x-o.x,y:result.y-o.y};else gesture.groupDelta=null;
+    return result;
    });
   }
   else if(gesture.kind==='image-resize')gesture.preview=gesture.before.map(o=>o.id===gesture.image.id?resizeImage(o,gesture.edge,p.x-gesture.start.x,p.y-gesture.start.y):o);
@@ -2043,6 +2062,7 @@ bind(rich,'keyup',()=>{
  }
  function sweepErase(g,p){g.preview=g.preview.filter(o=>!eraserTargetHit(o,g.last,p,g.eraseMode,10/scale));g.last=p;}
  function pointerUp(e){
+  activity();
   if(navigationTouches.delete(e.pointerId)){if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);return;}
   if(dragPointer?.pointerId===e.pointerId)stopEdgeScroll();
   if(!pointers.has(e.pointerId))return;const g=gesture;
@@ -2117,6 +2137,7 @@ bind(rich,'keyup',()=>{
   }
   else if(g?.preview&&e.type!=='pointercancel')change(p=>{p.objects=g.preview;});
   else if(g?.kind==='lasso'){selected=new Set(page().objects.filter(o=>o.type==='stroke'?o.points.some(pt=>inPolygon({x:o.x+pt[0]*o.w,y:o.y+pt[1]*o.h},g.points)):inPolygon({x:o.x+o.w/2,y:o.y+o.h/2},g.points)).map(o=>o.id));}
+  if(g?.kind==='pan')return;
   draw();if(pendingRemote)refresh(space);
  }
  bind(svg,'click',e=>{
@@ -2129,7 +2150,7 @@ bind(rich,'keyup',()=>{
  });
  // Capture navigation on the entire viewport, including margins around the sheet.
  bind(viewport,'pointerdown',e=>{
-  if(e.pointerType==='touch'&&(!finger||unsaved||gesture?.kind==='move')&&!editing&&tool!=='text'){
+  if(e.pointerType==='touch'&&(!finger||unsaved||gesture?.kind==='move')&&!editing&&(tool!=='text'||gesture?.kind==='move')){
    pointerDown(e);e.stopPropagation();
   }
  },true);
@@ -2378,7 +2399,7 @@ bind(rich,'keyup',()=>{
    }
    if(action==='image'){$('#paper-image-file').click();return;}
    finishText();
-   if(action==='save'){b.disabled=true;try{const ok=flushInk();if(!ok&&(unsaved||!inkStorageFailed)||unsaved&&!persist(unsaved))return;await space.flush();if(ink.entries.length){ink.clear();inkStorageFailed=false;pendingInkLayer.replaceChildren();}say('บันทึกงานใน Supabase แล้ว');}finally{b.disabled=false;}return;}
+   if(action==='save'){b.disabled=true;try{const ok=flushInk();if(!ok&&(unsaved||!inkStorageFailed)||unsaved&&!persist(unsaved))return;await space.flush();if(ink.entries.length&&inkStorageFailed&&!gesture&&ink.entries.every(e=>model.pages.some(p=>p.id===e.pageId&&p.objects.some(o=>o.id===e.stroke.id)))){ink.clear();inkStorageFailed=false;pendingInkLayer.replaceChildren();}say(ink.entries.length?'มีลายมือใหม่รอซิงก์':'บันทึกงานใน Supabase แล้ว');}finally{b.disabled=false;}return;}
    if(action==='discard-draft'){if(await confirmNoteDelete('งานค้างที่ยังไม่บันทึก (ควรกดสำรองงานค้างก่อน)')){unsaved=null;draftBase=null;draftReason='';ink.clear();pendingInkLayer.replaceChildren();inkStorageFailed=false;localStorage.removeItem(draftKey);syncLocalStatus();refresh(space);say('กลับมาที่ฉบับที่บันทึกแล้ว');}}
    if(action==='draft'){const blob=new Blob([JSON.stringify({format:'ru-paper-recovery',version:1,note:{...currentNote(),paper:unsaved||model},queuedInk:ink.entries})],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='ru-paper-recovery.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
    if(action==='undo'||action==='redo'){history.apply(model.pages,action==='undo',(pages,focus,version=model.version)=>{if(!persist({version,pages},false))return false;pageId=focus;selected.clear();sizing();return true;});draw();thumbs();}
@@ -2611,13 +2632,13 @@ bind(rich,'keyup',()=>{
   const live=currentNote();if(!live)return false;
   refreshCourseButton();
   if($('#paper-files').open)fileList();
-  if(gesture||editing||unsaved||ink.entries.length){pendingRemote=true;return true;}
+  if(!idle.ready()||unsaved||ink.entries.length){pendingRemote=true;return true;}
   pendingRemote=false;const serialized=JSON.stringify(live.paper||null);
-  if(serialized!==lastStored){const current=paperFor(live);lastStored=serialized;if(!samePaperValue(current,storedBase)){model=current;storedBase=copy(model);if(!model.pages.some(p=>p.id===pageId))pageId=model.pages[0].id;selected=new Set([...selected].filter(id=>page().objects.some(o=>o.id===id)));draw();thumbs();say('อัปเดตข้อมูลสมุดแล้ว');}}
+  if(serialized!==lastStored){const current=paperFor(live);lastStored=serialized;if(!samePaperValue(current,storedBase)){model=current;storedBase=model;committedRef=live.paper;if(!model.pages.some(p=>p.id===pageId))pageId=model.pages[0].id;selected=new Set([...selected].filter(id=>page().objects.some(o=>o.id===id)));draw();thumbs();say('อัปเดตข้อมูลสมุดแล้ว');}}
   for(const [selector,key] of [['#paper-title','title'],['#paper-course','course'],['#paper-source','source'],['#paper-tags','tags'],['#paper-question','question'],['#paper-answer','answer']])if(document.activeElement!==$(selector))$(selector).value=live[key];return true;
  }
  const backup=document.createElement('button');backup.dataset.paper='draft';backup.className='paper-draft-button';backup.textContent='สำรองงานค้าง';$('.paper-bottom').append(backup);const discard=backup.cloneNode();discard.dataset.paper='discard-draft';discard.textContent='ละทิ้งงานค้าง';$('.paper-bottom').append(discard);
  try{const raw=localStorage.getItem(draftKey);if(raw){const draft=JSON.parse(raw);unsaved=draft.paper;draftBase=validatePaper(draft.base);draftReason=draft.reason||'มีงานค้างจากครั้งก่อน';say(draftReason,true);}}catch{}
  document.body.classList.add('paper-mode');active={id,refresh};syncPenWidthControls();setPagesOpen(root.classList.contains('pages-open'));sizing();draw();showTextRibbon();thumbs();if(startSection&&sectionSelect){const section=sessionSections(model).find(o=>o.id===startSection);if(section){sectionSelect.value=section.id;viewport.scrollTop=Math.max(0,(section.y-24)*scale);viewport.scrollLeft=0;}}if(ink.entries.length){for(const item of ink.entries)if(item.pageId===pageId)pendingInkLayer.insertAdjacentHTML('beforeend',objectSVG(item.stroke,images));syncLocalStatus();if(!unsaved)scheduleInk();}if(ink.recoveryError){draftReason=ink.recoveryError;unsaved??=copy(model);draftBase??=copy(model);say(draftReason,true);}if(conversionWarning)say(conversionWarning,true);
- return ()=>{stopEdgeScroll();navigationTouches.clear();finishText();gesture=null;flushInk();clearTimeout(inkTimer);tableUI.close();closed=true;cancelAnimationFrame(raf);events.forEach(fn=>fn());ro.disconnect();selectionResize.disconnect();for(const url of images.values())URL.revokeObjectURL(url);document.body.classList.remove('paper-mode');if(active?.id===id)active=null;};
+ return ()=>{releaseSyncGuard?.();stopEdgeScroll();navigationTouches.clear();finishText();gesture=null;flushInk();clearTimeout(inkTimer);tableUI.close();closed=true;cancelAnimationFrame(raf);events.forEach(fn=>fn());ro.disconnect();selectionResize.disconnect();for(const url of images.values())URL.revokeObjectURL(url);document.body.classList.remove('paper-mode');if(active?.id===id)active=null;};
 }

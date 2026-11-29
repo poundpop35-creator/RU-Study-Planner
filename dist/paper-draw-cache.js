@@ -5,10 +5,11 @@ export function createPaperDrawCache(svg){
  const artwork=doc.createElementNS(ns,'g'),overlay=doc.createElementNS(ns,'g');
  artwork.setAttribute('data-paper-artwork','');overlay.setAttribute('data-paper-overlay','');
  svg.append(artwork,overlay);
- let previousArt=null,previousOverlay=null,moved=[];
+ let previousArt=null,previousOverlay=null,moved=[],background=null,previousBackground=null;
  function reset(){for(const node of moved)node.removeAttribute('transform');moved=[];}
- return {translate(ids,{x,y}){for(const node of artwork.querySelectorAll('[data-paper-item]'))if(ids.has(node.getAttribute('data-paper-item'))){node.setAttribute('transform',`translate(${x} ${y})`);moved.push(node);}},render(art,decorations){
+ return {append(expected,markup){if(previousArt!==expected||moved.length)return false;if(markup)artwork.insertAdjacentHTML('beforeend',markup);previousArt+=markup;return true;},translate(ids,{x,y}){for(const node of artwork.querySelectorAll('[data-paper-item]'))if(ids.has(node.getAttribute('data-paper-item'))){node.setAttribute('transform',`translate(${x} ${y})`);moved.push(node);}},render(art,decorations,back){
   reset();
+  if(back!==undefined&&back!==previousBackground){if(!background){background=doc.createElementNS(ns,'g');background.setAttribute('data-paper-background','');svg.insertBefore(background,artwork);}background.innerHTML=back;previousBackground=back;}
   svg.querySelector('[data-live-ink]')?.remove();
   if(previousArt!==art){artwork.innerHTML=art;previousArt=art;}
   if(previousOverlay!==decorations){overlay.innerHTML=decorations;previousOverlay=decorations;}

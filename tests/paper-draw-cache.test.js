@@ -21,5 +21,5 @@ test('group transaction is guarded during active gesture or pending draft and av
  assert.match(group,/if\(unsaved\)/);
  assert.match(group,/stopEdgeScroll\(\);cancelSmartTimer\(\)/);
  assert.match(group,/else\{multiSelect=wasMulti;draw\(\);\}/);
- assert.match(js,/drawCache.render\(content,decorations\)/);
+ assert.match(js,/drawCache.render\(content,decorations,cachedBackground\)/);
 });
