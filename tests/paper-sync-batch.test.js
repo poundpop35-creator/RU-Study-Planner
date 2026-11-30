@@ -81,3 +81,20 @@ test('failed recovery in both storage backends never overwrites either snapshot'
   assert.equal(c.calls.filter(x=>x==='workspace').length,1);
  }finally{s.dispose();}
 });
+
+test('verified recovery file lets local win even when both storage backends fail',async()=>{
+ const c=cloudFixture(),storage=memoryStorage(),set=storage.setItem;
+ storage.setItem=(k,v)=>{if(k.includes(':recovery:'))throw Error('QuotaExceededError');set(k,v);};
+ const s=createStudySpace({storage,progress:freshState(),clientFactory:()=>c.client,imageStore:imageCache(),settingsFetcher,checkpointStore:{write:async()=>{throw Error('disk unavailable');},read:async()=>null}});
+ try{
+  await s.init();s.saveNotebook({version:1,notes:[newNote({id:'n',title:'base'})]});await s.flush();
+  const local=structuredClone(s.notebook());local.notes[0].title='local newest';s.saveNotebook(local);
+  const remote=c.rows.get(c.owner.id);remote.payload.notebook.notes[0].title='remote';remote.revision++;
+  await s.sync();const file=JSON.parse(JSON.stringify(await s.conflictRecovery()));
+  await assert.rejects(s.resolve(true,{...file,revision:0}),/ไม่ตรง/);
+  assert.equal(s.info().conflict,true);assert.equal(c.rows.get(c.owner.id).payload.notebook.notes[0].title,'remote');
+  await s.resolve(true,file);
+  assert.equal(s.info().dirty,false);assert.equal(s.info().conflict,false);
+  assert.equal(c.rows.get(c.owner.id).payload.notebook.notes[0].title,'local newest');
+ }finally{s.dispose();}
+});
