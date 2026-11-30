@@ -10,6 +10,30 @@ import {freshState,validateState} from './core.js?v=balanced-friday-replays-2026
 import {freshNotebook,validateEnvelope,validateNotebook,referencedImages} from './notebook-core.js?v=20261130-region';
 import {getImage,putImage,newImageId} from './image-store.js?v=20261027c';
 import {attachmentPath,storedDocuments,documentFromBackup,validateFiles} from './note-files.js?v=20261124-documents20';
+// Access IndexedDB directly if the worker is blocked or has timed out.
+function directJournal(kind,key,value){
+ return new Promise((resolve,reject)=>{
+  if(!globalThis.indexedDB){reject(Error('IndexedDB unavailable'));return;}
+  let db,tx,done=false;
+  const finish=(err,result)=>{if(done)return;done=true;clearTimeout(timer);db?.close();err?reject(err):resolve(result);};
+  const timer=setTimeout(()=>{try{tx?.abort();}catch{}finish(Error('IndexedDB timeout'));},10000);
+  try{
+   const req=indexedDB.open('ru-study-local-work',1);
+   req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('journal'))req.result.createObjectStore('journal');};
+   req.onerror=()=>finish(req.error||Error('IndexedDB open failed'));
+   req.onblocked=()=>finish(Error('IndexedDB blocked'));
+   req.onsuccess=()=>{
+    db=req.result;if(done){db.close();return;}
+    try{
+     tx=db.transaction('journal',kind==='write'?'readwrite':'readonly');
+     const store=tx.objectStore('journal'),op=kind==='write'?store.put(value,key):store.get(key);
+     tx.oncomplete=()=>finish(null,kind==='write'?true:op.result);
+     tx.onabort=tx.onerror=()=>finish(tx.error||Error('IndexedDB transaction failed'));
+    }catch(err){finish(err);}
+   };
+  }catch(err){finish(err);}
+ });
+}
 export const workspaceKey=id=>'ru-study-workspace.v1:'+id;
 const scriptLoads=new Map();
 export function loadScript(src){if(!scriptLoads.has(src))scriptLoads.set(src,new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>{scriptLoads.delete(src);reject(Error('โหลดเครื่องมือไม่สำเร็จ กรุณาลองอีกครั้ง'));};document.head.append(s);}));return scriptLoads.get(src);}
@@ -27,7 +51,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  const PAPER_CLOUD_IDLE=300000;
  const statusListeners=new Set();let receipt=null,cacheSerial=0,cacheSavedAt=0,localCheckpointPending=false,useIndexedCache=false;
  const checkpointKey=()=>workspaceKey(scope)+':checkpoint';
- const localCheckpoint=checkpointStore||{write:(key,value)=>work.journal(key,value),read:async key=>(await work.readJournal([key])).find(x=>x.key===key)?.value};
+ const localCheckpoint=checkpointStore||{write:(key,value)=>directJournal('write',key,value).catch(()=>work.journal(key,value)),read:async key=>directJournal('read',key).catch(async()=>(await work.readJournal([key])).find(x=>x.key===key)?.value)};
  const receiptCache=()=>receiptStore(storage,workspaceKey(scope)+':submitted');
  function clearAttempt(){pendingAttempt=null;receipt=null;receiptCache().clear();}
  let pendingAttempt=null,lastNotebookJSON=JSON.stringify(payload.notebook);
@@ -44,7 +68,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   // the rolling checkpoint so later edits cannot overwrite it.
   if(cacheBackup(suffix,value))return;
   try{if(await localCheckpoint.write(key,value)===false)throw Error('recovery write failed');}
-  catch{throw Error('เก็บฉบับกู้คืนไม่สำเร็จทั้งในเครื่องและ IndexedDB กรุณาส่งออกสำรองก่อนแก้ข้อมูลชนกัน');}
+  catch{throw Error('เก็บฉบับกู้คืนไม่สำเร็จทั้งในเครื่องและ IndexedDB ให้สร้างและบันทึกไฟล์กู้คืนด้านล่าง แล้วเลือกไฟล์นั้นเพื่อใช้ฉบับเครื่องนี้');}
  }
  let resolving=false;
  async function restore(){
@@ -236,7 +260,13 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   async signUp(email,password){if(!client)throw Error('ระบบบัญชียังไม่พร้อม');const {data,error}=await client.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}});if(error)throw error;if(data.session?.user)await switchUser(data.session.user);return !!data.session;},
   async google(){if(!providers.google)throw Error('ยังไม่เปิด Google ใน Supabase Authentication');const {error}=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)throw error;},
   async signOut(){if(dirty||busy)await sync();if(dirty||busy||conflict)throw Error('ยังมีข้อมูลไม่บันทึกใน Supabase กรุณารอให้สำเร็จก่อนออกจากระบบ');const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;await switchUser(null);},
-  async resolve(useLocal){
+  async conflictRecovery(){
+   if(!user||!conflict)throw Error('ไม่มีข้อมูลชนกัน');
+   const ticket=epoch,startEdit=edit,remote=await fetchRemote(user.id);
+   if(ticket!==epoch||disposed||edit!==startEdit||!conflict||!remote)throw Error('ข้อมูลเปลี่ยน กรุณาลองใหม่');
+   return {kind:'ru-study-conflict-recovery',version:1,local:clone(payload),remote:remote.payload,revision:remote.revision};
+  },
+  async resolve(useLocal,recoveryFile){
    if(!user||!conflict||resolving)return;
    resolving=true;
    const ticket=epoch,startEdit=edit;
@@ -245,7 +275,11 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
     const remote=await fetchRemote(user.id);current();
     if(!remote)throw Error('ไม่พบฉบับคลาวด์ ยังไม่ได้แทนที่ข้อมูลเครื่องนี้');
     const incoming=validateEnvelope(remote.payload,validateState);
-    await recoveryBackup({local:clone(payload),remote:remote.payload,revision:remote.revision});current();
+    if(recoveryFile!==undefined){
+     if(!useLocal||recoveryFile?.kind!=='ru-study-conflict-recovery'||recoveryFile.version!==1||recoveryFile.revision!==remote.revision||!samePaperValue(recoveryFile.local,payload)||!samePaperValue(recoveryFile.remote,remote.payload))
+      throw Error('ไฟล์กู้คืนไม่ตรงกับข้อมูลล่าสุด กรุณาสร้างและบันทึกไฟล์ใหม่');
+    }else await recoveryBackup({local:clone(payload),remote:remote.payload,revision:remote.revision});
+    current();
     if(!useLocal){payload=incoming;dirty=false;onProgress(payload.progress);onChange();}
     else{
      if(remote.payload.migrations)payload.migrations=[...new Set([...(payload.migrations||[]),...remote.payload.migrations])];
