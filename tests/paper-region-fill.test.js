@@ -28,3 +28,19 @@ test('self-intersecting ink fills one lobe rather than the entire outline',()=>{
  const o=line([[0,0],[80,80],[0,80],[80,0],[0,0]]);
  const a=region([o],{x:40,y:12});assert.ok(a);assert.equal(regionContains(a,{x:40,y:68}),false);
 });
+
+import {createStudySpace} from '../dist/study-space.js';
+import {newNote} from '../dist/notebook-core.js';
+import {freshState} from '../dist/core.js';
+import {notebookHistory} from '../dist/paper-page-history.js';
+import {cloudFixture,memoryStorage,imageCache,settingsFetcher} from './cloud-fixture.js';
+test('the same enclosed area tapped at different coordinates yields the same geometry',()=>{
+ const a=region(box,{x:20,y:20}),b=region(box,{x:60,y:65});assert.ok(a&&b);assert.deepEqual(a,b);
+});
+test('region fills persist to a second device and support undo and redo',async()=>{
+ const o=region(box,{x:40,y:40}),before=validatePaper({version:1,pages:[{...emptyPage(),objects:box}]}).pages[0];
+ const after=validatePaper({version:1,pages:[{...before,objects:[...before.objects,o]}]}).pages[0];
+ const h=notebookHistory();h.record(before,after,0);let current=[after];h.apply(current,true,p=>{current=p;return true;});assert.deepEqual(current,[before]);h.apply(current,false,p=>{current=p;return true;});assert.deepEqual(current,[after]);
+ const c=cloudFixture(),make=()=>createStudySpace({storage:memoryStorage(),progress:freshState(),clientFactory:()=>c.client,imageStore:imageCache(),settingsFetcher});
+ const a=make(),b=make();try{await a.init();a.saveNotebook({version:1,notes:[{...newNote({id:'region-note',title:'Fill'}),paper:{version:1,pages:[after]}}]});await a.flush();await b.init();assert.deepEqual(b.notebook().notes[0].paper.pages[0].objects.at(-1),o);}finally{a.dispose();b.dispose();}
+});

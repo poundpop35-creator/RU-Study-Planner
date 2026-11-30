@@ -1,6 +1,6 @@
 import {createPersonalClient,personalKey} from './personal-client.js?v=20261129-local-first';
 import {freshState,validateState} from './core.js?v=registration-status';
-import {validateEnvelope,referencedImages} from './notebook-core.js?v=20261124-tips';
+import {validateEnvelope,referencedImages} from './notebook-core.js?v=20261130-region';
 
 // Intentionally PUBLIC: the owner requested one editable workspace for all visitors.
 // This is a workspace capability, not a Supabase service-role or administrative key.

@@ -2,7 +2,7 @@ import {snapshotDigest,receiptStore} from './sync-receipt.js?v=20261129-clear-sy
 import {samePaperValue} from './paper-core.js?v=20261130-region';
 import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261130-region';
 import {protectsNote} from './course-notebook.js?v=20261130-region';
-import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261129-local-first';
+import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261130-region';
 import {accountClient,lookupAccount,sessionKey} from './notebook-account.js';
 import {createPersonalClient,personalKey} from './personal-client.js?v=20261124-documents20';
 import {supabaseConfig as config} from './supabase-config.js?v=20261027c';
