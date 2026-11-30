@@ -1,3 +1,4 @@
+import {bucketTarget,setBucketFill,fillContains,fillable} from './paper-bucket.js?v=20261130-bucket';
 import {paperPlacement,fitPlacement} from './paper-placement.js?v=20261130-placement';
 import {paperSaveStatus} from './paper-save-status.js?v=20261129-clear-sync';
 import {moveJournal,positionEdits,applyPositionJournal} from './paper-move-journal.js?v=20261129-local-first';
@@ -6,11 +7,11 @@ import {inkQueue,addInkSample,appendQueuedInk} from './paper-ink-queue.js?v=2026
 import {createPaperDrawCache} from './paper-draw-cache.js?v=20261129-local-first';
 import {PEN_TIPS,tipSettings,validTip} from './paper-pen-tips.js?v=20261129-smooth-nib';
 import {paperColors} from './paper-colors.js?v=20261124-seven-colors';
-import {notebookHistory} from './paper-page-history.js?v=20261129-local-first';
+import {notebookHistory} from './paper-page-history.js?v=20261130-bucket';
 import {confirmNoteDelete} from './note-delete-dialog.js?v=20261118-edit2';
-import {PAGE_W,PAGE_H,MAX_CANVAS_HEIGHT,pageHeight,continuousContentHeight,toContinuousPaper,toPagedPaper,emptyPage,uid,paperFor,imageLink,validatePaper,strokeObject,bounds,contains,inPolygon,strokeHit,pageHistory,copy,mergePaper,samePaperValue,penWidth,highlightWidth,PEN_WIDTH_PRESETS,HIGHLIGHT_WIDTH_PRESETS,expandSelection,selectionGroupState,changeObjectGroups,cloneGroupedObjects,scaleGroupObject} from './paper-core.js?v=20261129-safe-merge';
-import {printBoundaryGuides,pageSVG,printableSheets,objectSVG,esc} from './paper-render.js?v=20261129-safe-merge';
-import {singlePrintSheet} from './paper-single-print.js?v=20261125-singlepdf';
+import {PAGE_W,PAGE_H,MAX_CANVAS_HEIGHT,pageHeight,continuousContentHeight,toContinuousPaper,toPagedPaper,emptyPage,uid,paperFor,imageLink,validatePaper,strokeObject,bounds,contains,inPolygon,strokeHit,pageHistory,copy,mergePaper,samePaperValue,penWidth,highlightWidth,PEN_WIDTH_PRESETS,HIGHLIGHT_WIDTH_PRESETS,expandSelection,selectionGroupState,changeObjectGroups,cloneGroupedObjects,scaleGroupObject} from './paper-core.js?v=20261130-bucket';
+import {printBoundaryGuides,pageSVG,printableSheets,objectSVG,esc} from './paper-render.js?v=20261130-bucket';
+import {singlePrintSheet} from './paper-single-print.js?v=20261130-bucket';
 import {imageHandles,resizeImage,cropImage} from './paper-images.js';
 import {readAttachment,downloadAttachment} from './note-files.js?v=20261124-documents20';
 import {replaceLink,moveLinks} from './word-links.js';
@@ -19,11 +20,11 @@ import {applyListPrefix} from './paper-list-prefix.js?v=20261123-list-v1';
 import {chooseWordTarget} from './word-link-dialog.js?v=20261124-documents20';
 import {openNoteFile,openNoteFileTab} from './file-viewer.js?v=20261124-file-tab';
 import {openSharedCourseMaterials,courseMaterialLabel} from './course-materials-ui.js?v=20261124-file-tab';
-import {makeShape,resizeShape,shapeAngle,shapeContains,eraserTargetHit,isJoinable,snapLinePoint,snapMovedLine} from './paper-shapes.js?v=20261123-shapes-eraser-v4';
+import {makeShape,resizeShape,shapeAngle,shapeContains,eraserTargetHit,isJoinable,snapLinePoint,snapMovedLine} from './paper-shapes.js?v=20261130-bucket';
 import {recognizeHeldShape,recognizeDrawnShape,diagramSegments,hasBranchJunction,rulerProject,rulerSnap,rulerSVG} from './paper-geometry.js?v=20261123-shapes-eraser-v4';
 import {mountTableEditor} from './paper-table-ui.js?v=20261124-notebook-v2';
 import {tableWithCells,tableGrid,tableStyle} from './paper-table.js?v=20261121-paper-format';
-import {isCourseNotebook,sessionSections,appendSession,contentBottom,assertLinkedHeadings,protectsNote} from './course-notebook.js?v=20261125-canonicalpdf';
+import {isCourseNotebook,sessionSections,appendSession,contentBottom,assertLinkedHeadings,protectsNote} from './course-notebook.js?v=20261130-bucket';
 let active=null,objectClipboard=null;
 const objectMime='application/x-ru-notebook-selection';
 export function refreshPaper(space,id){return active?.id===id?active.refresh(space):false;}
@@ -278,6 +279,8 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   if(pendingEdits()&&!flushInk())return false;
   const next=copy(model),p=next.pages.find(p=>p.id===pageId);
   fn(p,next);
+  const prior=new Map(page().objects.map(o=>[o.id,o]));
+  for(const o of p.objects){const old=prior.get(o.id);if(o.type==='text'&&old&&(!samePaperValue(o.text,old.text)||o.size!==old.size||o.bold!==old.bold||!samePaperValue(o.marks,old.marks))){const {w,h}=measureTextFrame(o,o.text,o.marks||[]);o.w=w;o.h=h;}}
   try{assertLinkedHeadings(model,next);}catch(err){say(err.message,true);draw();return false;}
   if(next.version===2){
    const actual=p.objects.reduce((max,o)=>Math.max(max,o.y+o.h),0);
@@ -395,7 +398,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
    const globalPicker=$('#paper-global-text-color');
    if(document.activeElement!==globalPicker)globalPicker.value=editing?.object?.color||visible.find(o=>selected.has(o.id)&&o.type==='text')?.color||singleTable?.textColor||defaultTextColor;
    syncPaint();
-   $('#paper-selected-text-paint').hidden=!visible.some(o=>selected.has(o.id)&&o.type==='text');
+   $('#paper-selected-text-paint').hidden=!visible.some(o=>selected.has(o.id)&&o.type==='text');fitTextButton.hidden=$('#paper-selected-text-paint').hidden;
    if(document.activeElement!==$('#paper-selected-text-color'))$('#paper-selected-text-color').value=globalPicker.value;
    syncTextBorder();syncQuickColors();
    const shapePanel=$('#paper-shape-selection');shapePanel.hidden=!singleShape;
@@ -616,7 +619,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   say(({shape:'เลือกชนิดรูปทรงจากไอคอน แล้วลากบนกระดาษ',
    straighten:'วาดรูปทรงหรือผังกิ่งก้าน แล้วยกปากกาเพื่อจัดเส้น',
    pen:'ใช้ปากกาเขียน · เปิดนิ้วเขียนหากต้องการ',
-   highlight:'ลากเพื่อไฮไลต์',eraser:'ลากผ่านเส้นเพื่อลบทั้งเส้น',
+   bucket:'เลือกสีแล้วแตะภายในรูปปิด · นิ้วเลื่อนกระดาษได้',highlight:'ลากเพื่อไฮไลต์',eraser:'ลากผ่านเส้นเพื่อลบทั้งเส้น',
    select:'คลิกเพื่อเลือก · ดับเบิลคลิกข้อความเพื่อแก้ทันที',
    text:'คลิกข้อความเดิมเพื่อแก้ · คลิกพื้นที่ว่างเพื่อสร้างใหม่',
    hand:'ลากเพื่อเลื่อน · สองนิ้วเพื่อซูมเมื่อปิดกันฝ่ามือ'})[tool]);draw();
@@ -629,6 +632,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  const ribbon=$('#paper-text-ribbon'),wordMenu=$('#paper-word-menu'),rich=document.createElement('div');
  const selectionTools=$('#paper-selection-tools');
  const selectionGrip=selectionTools.querySelector('.paper-selection-drag');
+ const fitTextButton=document.createElement('button');fitTextButton.type='button';fitTextButton.textContent='พอดีข้อความ';fitTextButton.dataset.paper='fit-text';selectionTools.append(fitTextButton);
  const selectionScroll=document.createElement('div');selectionScroll.className='paper-selection-scroll';
  selectionScroll.setAttribute('aria-label','เครื่องมือวัตถุ · เลื่อนซ้ายขวา');selectionScroll.setAttribute('role','group');
  for(const node of [...selectionTools.children])if(node!==selectionGrip)selectionScroll.append(node);
@@ -803,6 +807,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  inputStrip.append($('.paper-input-switch'),$('.paper-palm-guard'),$('.paper-geometry-check'));
  root.querySelector('.paper-toolbar').after(inputStrip,contextWrap);
  let activePanel=tool;
+ let bucketColor='#7aa7ff',bucketOpacity=1,bucketClear=false;
  const settingsRow=(name,label)=>{const node=document.createElement('div');node.className='paper-context-section paper-context-'+name;node.hidden=true;node.setAttribute('aria-label',label);contextBar.append(node);return node;};
  const inkOptions=settingsRow('ink','สีและความหนาเส้น');
  const shapeOptions=settingsRow('shape','การเลือกและปรับรูปทรง');
@@ -810,6 +815,11 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  const pageOptions=settingsRow('page','แบบหน้ากระดาษ');
  const selectOptions=settingsRow('select','การเลือกวัตถุ');
  const rulerOptions=settingsRow('ruler','องศาไม้บรรทัด');
+ const bucketOptions=settingsRow('bucket','เติมสีพื้นที่ปิด');
+ bucketOptions.innerHTML='<span>เติมสี</span><label>สี <input id="paper-bucket-color" type="color" value="#7aa7ff" aria-label="สีพื้น"></label><label>ทึบ <input id="paper-bucket-opacity" type="number" min="0" max="100" step="5" value="100" aria-label="ความทึบสีพื้น">%</label><button type="button" id="paper-bucket-clear" aria-pressed="false">ล้างสีพื้น</button>';
+ bind($('#paper-bucket-color'),'change',e=>{bucketColor=e.target.value;bucketClear=false;$('#paper-bucket-clear').setAttribute('aria-pressed','false');});
+ bind($('#paper-bucket-opacity'),'change',e=>{bucketOpacity=Math.max(0,Math.min(100,Number(e.target.value)||0))/100;e.target.value=String(bucketOpacity*100);});
+ bind($('#paper-bucket-clear'),'click',e=>{bucketClear=!bucketClear;e.currentTarget.setAttribute('aria-pressed',String(bucketClear));});
  const mainSettings=document.createElement('button');
  mainSettings.type='button';mainSettings.dataset.paper='page-settings';
  mainSettings.textContent='เลือกกระดาษ';mainSettings.className='paper-main-settings-button';
@@ -924,6 +934,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  contextWrap.prepend(optsPrev);contextWrap.append(optsNext);
  function updateContextToolBar(){
   const showInk=['pen','highlight','shape','straighten'].includes(activePanel);
+  bucketOptions.hidden=activePanel!=='bucket';
   inkOptions.hidden=!showInk;
   inputStrip.hidden=!['pen','highlight','eraser','straighten','shape'].includes(activePanel);
   $('.paper-geometry-check').hidden=activePanel!=='straighten'&&(activePanel!=='pen'||tip!=='fine');
@@ -943,7 +954,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   rulerOptions.hidden=activePanel!=='ruler'||!ruler.active;
   ribbon.hidden=activePanel!=='text'||!editing||!wordMenu.hidden;
   inkBar.hidden=!showInk;
-  contextWrap.hidden=[inkOptions,shapeOptions,textOptions,pageOptions,selectOptions,rulerOptions,ribbon].every(el=>el.hidden);
+  contextWrap.hidden=[inkOptions,shapeOptions,textOptions,pageOptions,selectOptions,rulerOptions,bucketOptions,ribbon].every(el=>el.hidden);
   $('#paper-shape-options').hidden=true;
   $('#paper-line-options').hidden=activePanel!=='shape';
   const angleInput=$('#paper-ruler-angle');
@@ -1351,7 +1362,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   return true;
  }
  function measureTextFrame(o,text,marks=[],alignmentWidth=0){
-  const available=Math.max(1,canvasWidth()-o.x);
+  const available=Math.max(1,Math.min(PAGE_W,canvasWidth()-o.x));
   Object.assign(textMeasure.style,{display:'inline-block',fontFamily:getComputedStyle(textarea).fontFamily,
    fontSize:o.size+'px',fontWeight:o.bold?'700':'400',lineHeight:'1.5',
    width:'max-content',maxWidth:'none',whiteSpace:'pre',overflowWrap:'normal'});
@@ -1360,7 +1371,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   // Keep the empty line containing the caret after a final Enter.
   if(!text||text.endsWith('\n'))textMeasure.append('\u200b');
   // offsetWidth is in paper coordinates even when the sheet is zoomed.
-  const w=Math.min(available,Math.max(32,alignmentWidth,textMeasure.offsetWidth+8));
+  const w=Math.min(available,Math.max(32,textMeasure.offsetWidth+8));
   Object.assign(textMeasure.style,{width:w+'px',maxWidth:w+'px',whiteSpace:'pre-wrap',overflowWrap:'anywhere'});
   return {w,h:Math.max(Math.ceil(o.size*1.5),textMeasure.offsetHeight+3)};
  }
@@ -1372,7 +1383,9 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   editing.paperHeight=Math.min(Math.max(1,canvasLimit()-o.y),h);
   ensureCanvasHeight(o.y+editing.paperHeight);
   rich.style.width=w+'px';rich.style.maxWidth=w+'px';
-  rich.style.minHeight=editing.paperHeight+'px';
+  rich.style.minHeight='0px';rich.style.height='auto';
+  editing.paperHeight=Math.min(Math.max(1,canvasLimit()-o.y),Math.max(editing.paperHeight,rich.scrollHeight));
+  rich.style.minHeight=editing.paperHeight+'px';ensureCanvasHeight(o.y+editing.paperHeight);
  }
  function activateRich(){
   if(!editing)return;
@@ -1553,7 +1566,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   clearTimeout(textTimer);
   if(!editing)return;
   const edit=editing;
-  if(edit.rich)fitRichBox();
+  if(edit.rich)fitRichBox();else fitTextBox();
   const content=edit.rich?readRich():{text:textarea.value,marks:edit.marks||[]};
   const w=parseFloat(textarea.style.width),h=parseFloat(textarea.style.height);
   const o={...edit.object,text:content.text,w:edit.paperWidth??w,h:edit.paperHeight??h};
@@ -1806,7 +1819,7 @@ bind(rich,'keyup',()=>{
   trackCanvasCursor(event);const at=point(event);
   contextAnchor={x:Math.max(0,Math.min(canvasWidth(),at.x)),y:Math.max(0,Math.min(canvasLimit(),at.y))};
   const target=[...page().objects].reverse().find(o=>
-   o.type==='stroke'?strokeHit(o,at,8/scale):
+   o.type==='stroke'?(strokeHit(o,at,8/scale)||!!o.fill&&fillContains(o,at)):
    o.type==='shape'?shapeContains(o,at,8/scale):contains(at,o,3/scale));
   // A right-click on an existing object should select that exact object,
   // including when the pen or highlighter was the previous tool.
@@ -1844,7 +1857,7 @@ bind(rich,'keyup',()=>{
   canvasMenu.style.left=left+'px';canvasMenu.style.top=top+'px';
  }
  bind(root,'contextmenu',showCanvasMenu);
- const inkTools=new Set(['pen','highlight','eraser','straighten','shape']);
+ const inkTools=new Set(['pen','highlight','eraser','straighten','shape','bucket']);
  function guardInkSelection(e){
   if(!inkTools.has(tool)||e.target.closest('input,textarea,select,[contenteditable="true"],dialog'))return;
   if(e.target.closest('#paper-sheet,.paper-bottom,.paper-header,.paper-toolbar'))e.preventDefault();
@@ -1955,9 +1968,10 @@ bind(rich,'keyup',()=>{
   if(unsaved){say(draftReason,true);return;}
   if((!['pen','highlight','straighten','select'].includes(tool)||tool==='select'&&ink.entries.length)&&!flushInk())return;
   try{writable();}catch(err){say(err.message,true);return;}
+  if(tool==='bucket'){gesture={kind:'bucket',start:p};return;}
   if((tool==='select'||tool==='text')&&(e.shiftKey||multiSelect)){
    tool='select';
-   const hit=[...page().objects].reverse().find(o=>o.type==='stroke'?strokeHit(o,p,8):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
+   const hit=[...page().objects].reverse().find(o=>o.type==='stroke'?(strokeHit(o,p,8)||!!o.fill&&fillContains(o,p)):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
    if(hit){
     const alreadySelected=selected.has(hit.id);
     selected=selectIds([...selected,hit.id]);
@@ -1978,7 +1992,7 @@ bind(rich,'keyup',()=>{
   }
   if(['text','select'].includes(tool)){
    const edge=e.target.closest('[data-edge]')?.dataset.edge;
-   const hit=edge?page().objects.find(o=>selected.has(o.id)&&(o.type==='image'||o.type==='shape')):[...page().objects].reverse().find(o=>o.type==='stroke'?strokeHit(o,p,8):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
+   const hit=edge?page().objects.find(o=>selected.has(o.id)&&(o.type==='image'||o.type==='shape')):[...page().objects].reverse().find(o=>o.type==='stroke'?(strokeHit(o,p,8)||!!o.fill&&fillContains(o,p)):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
    if(hit?.type==='shape'&&edge){selected=new Set([hit.id]);gesture={kind:'shape-resize',edge,shape:hit,start:p,before:page().objects.slice()};draw();return;}
    if(hit?.type==='image'&&!(tool==='select'&&hit.groupId)&&(edge||tool==='text'||selected.size<=1||!selected.has(hit.id))){
     selected=new Set([hit.id]);gesture={kind:edge?'image-resize':'move',edge,image:hit,start:p,before:page().objects.slice()};if(!edge)dragPointer={pointerId:e.pointerId,pointerType:e.pointerType,clientX:e.clientX,clientY:e.clientY,preventDefault(){}};draw();return;
@@ -1995,7 +2009,7 @@ bind(rich,'keyup',()=>{
   if(tool==='select'){
    const box=bounds(page().objects.filter(o=>selected.has(o.id)));
    if(box&&contains(p,{x:box.x+box.w-15,y:box.y+box.h-15,w:30,h:30})){gesture={kind:'resize',start:p,before:page().objects.slice(),box};return;}
-   const hit=[...page().objects].reverse().find(o=>o.type==='stroke'?strokeHit(o,p,8):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
+   const hit=[...page().objects].reverse().find(o=>o.type==='stroke'?(strokeHit(o,p,8)||!!o.fill&&fillContains(o,p)):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
    if(hit){if(!selected.has(hit.id))selected=selectIds([hit.id]);gesture={kind:'move',start:p,before:page().objects.slice()};dragPointer={pointerId:e.pointerId,pointerType:e.pointerType,clientX:e.clientX,clientY:e.clientY,preventDefault(){}};}
    else if(box&&selectionGroupState(page().objects,selected).single&&contains(p,box)){gesture={kind:'move',start:p,before:page().objects.slice()};dragPointer={pointerId:e.pointerId,pointerType:e.pointerType,clientX:e.clientX,clientY:e.clientY,preventDefault(){}};}
    else{selected.clear();gesture={kind:'lasso',points:[p]};}draw();return;
@@ -2104,6 +2118,13 @@ bind(rich,'keyup',()=>{
   pointers.delete(e.pointerId);if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);
   if(g?.kind==='pinch'){if(pointers.size<2)gesture=null;return;}
   gesture=null;
+  if(g?.kind==='bucket'){
+   if(e.type==='pointerup'&&Math.hypot(point(e).x-g.start.x,point(e).y-g.start.y)<12/scale){
+    const hit=bucketTarget(page().objects,point(e));
+    if(!hit){say('เติมสีไม่ได้ · แตะด้านในรูปที่วาดปิดด้วยเส้นเดียวหรือรูปทรง',true);return;}
+    if(change(p=>setBucketFill(p.objects.find(o=>o.id===hit.id),bucketClear?null:bucketColor,bucketOpacity)))say(bucketClear?'ล้างสีพื้นแล้ว · ย้อนกลับได้':'เติมสีแล้ว · ย้อนกลับได้');
+   }return;
+  }
   if(g?.multiTap&&!g.moved&&g.alreadySelected&&e.type==='pointerup')for(const member of selectIds([g.multiTap]))selected.delete(member);
   // Mouse clicks can lose their native dblclick event when the SVG rerenders
    // its selection outline between clicks. Detect the same object twice.
@@ -2359,6 +2380,7 @@ bind(rich,'keyup',()=>{
    const action=b.dataset.paper;if(!action)return;
    const noteMenu=b.closest("details.paper-menu");
    if(noteMenu)noteMenu.open=false;
+   if(action==='fit-text'){change(p=>{for(const o of p.objects)if(o.type==='text'&&selected.has(o.id))Object.assign(o,measureTextFrame(o,o.text,o.marks||[]));});return;}
    if(['object-copy','object-cut','object-paste'].includes(action)){clipboardCommand(action.slice(7));return;}
    if(action==='select-all'){selectAllObjects();return;}
    if(action==='shortcuts'){$('#paper-shortcuts').showModal();return;}
@@ -2387,7 +2409,7 @@ bind(rich,'keyup',()=>{
    }
    if(action==='eraser'){toggleEraserMenu();return;}
    if(action==='shape'){setTool('shape');setShapesOpen(true);return;}
-   if(['select','pen','highlight','eraser','text','hand','line','arrow','straighten'].includes(action)){setTool(action);return;}
+   if(['select','pen','highlight','eraser','text','hand','line','arrow','straighten','bucket'].includes(action)){setTool(action);return;}
    if(action==='table'){$('.paper-menu').open=false;tableUI.open();return;}
    if(action==='table-edit'){const item=page().objects.find(o=>selected.size===1&&selected.has(o.id)&&o.type==='table');if(item)tableUI.open(item);return;}
    if(['table-add-row','table-remove-row','table-add-col','table-remove-col'].includes(action)){

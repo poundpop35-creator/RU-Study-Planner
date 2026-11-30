@@ -1,4 +1,4 @@
-import {PAGE_H,MAX_CANVAS_HEIGHT,inkPadding,samePaperValue} from './paper-core.js?v=20261129-safe-merge';
+import {PAGE_H,MAX_CANVAS_HEIGHT,inkPadding,samePaperValue} from './paper-core.js?v=20261130-bucket';
 // One entry holds only the affected page, including its ID and insertion position.
 // Changes on other pages are preserved. A changed target is never overwritten.
 export function notebookHistory(limit=40){
