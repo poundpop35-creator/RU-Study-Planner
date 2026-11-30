@@ -1,4 +1,4 @@
-import {shapePoint,isJoinable} from './paper-shapes.js?v=20261130-bucket';
+import {shapePoint,isJoinable} from './paper-shapes.js?v=20261130-region';
 export function closedInk(o){
  if(o?.type!=='stroke'||o.tool!=='pen'||o.points.length<4)return false;
  const a=o.points[0],b=o.points.at(-1),diag=Math.hypot(o.w,o.h);

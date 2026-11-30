@@ -1,4 +1,4 @@
-import {cleanDelta} from './notebook-core.js?v=word-canva-classroom-20261120';
+import {cleanDelta} from './notebook-core.js?v=20261130-region';
 
 function renderLegacy(host,delta){
  const doc=host.ownerDocument;

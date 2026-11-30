@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261130-bucket'); }
+try { await import('./app.js?v=20261130-region'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
