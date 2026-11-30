@@ -1,20 +1,20 @@
 import {sessionView} from './session-view.js';
 import {scrollQuestion} from './quiz-scroll.js?v=20261126-shared';
-import {planRestore,confirmRestore} from './notebook-backup.js?v=20261130-bucket';
-import {paperPage} from './paper-view.js?v=20261130-bucket';
-import {mountPaper,refreshPaper as refreshPaperEditor} from './paper-editor.js?v=20261130-bucket';
-import {openLegacy} from './paper-legacy.js?v=20261118-edit2';
+import {planRestore,confirmRestore} from './notebook-backup.js?v=20261130-region';
+import {paperPage} from './paper-view.js?v=20261130-region';
+import {mountPaper,refreshPaper as refreshPaperEditor} from './paper-editor.js?v=20261130-region';
+import {openLegacy} from './paper-legacy.js?v=20261130-region';
 export function refreshPaper(space,route){try{const r=resolveCourseRoute(space.notebook(),route);if(!r)return false;const view=sessionView(space,r);return refreshPaperEditor(view.space,view.id);}catch{return false;}}
 import {confirmNoteDelete} from './note-delete-dialog.js?v=20261118-edit2';
 import {courses} from './data.js?v=20261027c';
 import {lessons} from './lessons.js?v=20261027c';
 import {escapeHTML as e,isEnrolled} from './core.js?v=20261027c';
-import {newNote,findNotes,sortNotebookNotes,noteSession,legacyNotes,referencedImages,NOTE_SOURCES,noteSource} from './notebook-core.js?v=20261130-bucket';
+import {newNote,findNotes,sortNotebookNotes,noteSession,legacyNotes,referencedImages,NOTE_SOURCES,noteSource} from './notebook-core.js?v=20261130-region';
 import {materialFor,isCourseCode} from './course-materials.js?v=20261124-documents20';
 import {openSharedCourseMaterials,courseMaterialCount,courseMaterialList} from './course-materials-ui.js?v=20261124-file-tab';
 import {openNoteFile} from './file-viewer.js?v=20261124-file-tab';
 import {storedDocuments,documentData,attachmentBlob} from './note-files.js?v=20261124-documents20';
-import {isCourseNotebook,combineCourseNotes,courseBookFor,resolveCourseRoute,isLinkedSource,protectsNote,linkedSourceIds,sessionSections,sectionForSession,sectionNumber,linkOldCourseNotes,appendSession,openAllCourseNotes,looseCourseSections} from './course-notebook.js?v=20261130-bucket';
+import {isCourseNotebook,combineCourseNotes,courseBookFor,resolveCourseRoute,isLinkedSource,protectsNote,linkedSourceIds,sessionSections,sectionForSession,sectionNumber,linkOldCourseNotes,appendSession,openAllCourseNotes,looseCourseSections} from './course-notebook.js?v=20261130-region';
 let quickInkId=null;
 const openingCourseBooks=new Set();
 let query='',course='',source='',archived=false,reviewing=false,reviewIndex=0,revealed=false,unmount=()=>{};

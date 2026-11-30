@@ -1,6 +1,6 @@
 import {validateLinks} from './word-links.js';
 import {validateMarks} from './paper-rich-text.js?v=20261121-paper-format';
-import {shapes,lineStyles} from './paper-shapes.js?v=20261130-bucket';
+import {shapes,lineStyles} from './paper-shapes.js?v=20261130-region';
 import {validateTableCells} from './paper-table.js?v=20261121-paper-format';
 import {validTip} from './paper-pen-tips.js?v=20261124-tips';
 export const PAGE_W=900,PAGE_H=1273;
@@ -52,7 +52,7 @@ export function validatePaper(value){
    });
   }
   return {...(sections?{sections}:{}),id:page.id,template:page.template,...(continuous?{height:pageHeight(page)}:{}),objects:page.objects.map(o=>{
-   if(!idOK(o.id)||ids.has(o.id)||!['stroke','text','image','shape','table'].includes(o.type)||
+   if(!idOK(o.id)||ids.has(o.id)||!['stroke','text','image','shape','table','region'].includes(o.type)||
      !num(o.x,-PAGE_W,continuous?PAGE_W*250:PAGE_W*2)||!num(o.y,-PAGE_H,continuous?MAX_CANVAS_HEIGHT:PAGE_H*2)||
      !num(o.w,1,continuous?PAGE_W*250:PAGE_W*3)||!num(o.h,1,continuous?MAX_CANVAS_HEIGHT:PAGE_H*3)||
      continuous&&o.y+o.h>pageHeight(page)+1)
@@ -67,6 +67,14 @@ export function validatePaper(value){
     out.tool=o.tool;out.color=o.color;out.width=o.width;out.points=o.points.map(p=>{if(!Array.isArray(p)||p.length!==3||!num(p[0],0,1)||!num(p[1],0,1)||!num(p[2],0,1))throw Error('จุดปากกาไม่ถูกต้อง');return [...p];});
     if(o.fill!==undefined){if(o.tool!=='pen'||!color(o.fill))throw Error('สีพื้นเส้นวาดไม่ถูกต้อง');out.fill=o.fill;}
     if(o.fillOpacity!==undefined){if(!num(o.fillOpacity,0,1))throw Error('ความทึบสีพื้นไม่ถูกต้อง');out.fillOpacity=o.fillOpacity;}
+   }else if(o.type==='region'){
+    if(!color(o.color)||!num(o.opacity,0,1)||!Array.isArray(o.contours)||!o.contours.length||o.contours.length>4000)throw Error('ข้อมูลพื้นที่เติมสีไม่ถูกต้อง');
+    let count=0;
+    out.color=o.color;out.opacity=o.opacity;out.contours=o.contours.map(loop=>{
+     if(!Array.isArray(loop)||loop.length<3||(count+=loop.length)>16000)throw Error('ขอบเขตพื้นที่เติมสีซับซ้อนเกินไป');
+     return loop.map(p=>{if(!Array.isArray(p)||p.length!==2||!num(p[0],0,1)||!num(p[1],0,1))throw Error('จุดพื้นที่เติมสีไม่ถูกต้อง');return [...p];});
+    });
+    points+=count;if(points>120000)throw Error('ข้อมูลวาดในโน้ตนี้เต็มแล้ว กรุณาสร้างโน้ตใหม่');
    }else if(o.type==='shape'){
     if(!Object.hasOwn(shapes,o.kind)||!color(o.color)||!num(o.width,1,40))throw Error('รูปทรงไม่ถูกต้อง');
     Object.assign(out,{kind:o.kind,color:o.color,width:o.width,reverseX:o.reverseX===true,reverseY:o.reverseY===true});

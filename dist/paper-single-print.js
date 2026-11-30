@@ -1,5 +1,5 @@
-import {PAGE_W,PAGE_H,inkPadding} from './paper-core.js?v=20261130-bucket';
-import {pageSVG} from './paper-render.js?v=20261130-bucket';
+import {PAGE_W,PAGE_H,inkPadding} from './paper-core.js?v=20261130-region';
+import {pageSVG} from './paper-render.js?v=20261130-region';
 // Export-only geometry; never modify saved objects.
 export const MAX_PRINT_PX=14400;
 export function singlePrintLayout(model,marginMM=0){

@@ -1,5 +1,5 @@
-import {PAGE_W,PAGE_H,MAX_CANVAS_HEIGHT,paperFor,validatePaper} from './paper-core.js?v=20261130-bucket';
-import {newNote,noteSession,validateNotebook} from './notebook-core.js?v=20261130-bucket';
+import {PAGE_W,PAGE_H,MAX_CANVAS_HEIGHT,paperFor,validatePaper} from './paper-core.js?v=20261130-region';
+import {newNote,noteSession,validateNotebook} from './notebook-core.js?v=20261130-region';
 import {validateFiles} from './note-files.js?v=20261124-documents20';
 const clone=v=>JSON.parse(JSON.stringify(v));
 const prefix='lesson-section-';

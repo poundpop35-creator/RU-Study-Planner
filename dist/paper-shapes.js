@@ -66,7 +66,7 @@ function arrowHead(x,y,dx,dy,width,sign=1){
  const ux=sign*dx/length,uy=sign*dy/length;
  return [{x:x-head*ux-head*.48*uy,y:y-head*uy+head*.48*ux},{x,y},{x:x-head*ux+head*.48*uy,y:y-head*uy-head*.48*ux}];
 }
-function linePaths(o){
+export function linePaths(o){
  const {x,y,w,h}=o,a={x:o.reverseX?x+w:x,y:o.reverseY?y+h:y},b={x:o.reverseX?x:x+w,y:o.reverseY?y:y+h};
  if(o.kind==='line'){if(w===1)b.x=a.x;if(h===1)b.y=a.y;}
  if(o.kind==='branch3'){
