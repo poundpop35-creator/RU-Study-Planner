@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261130-region'); }
+try { await import('./app.js?v=20261130-recovery'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
