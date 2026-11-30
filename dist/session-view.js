@@ -23,7 +23,16 @@ export function sessionView(space,route){
  const scoped=Object.create(space);
  scoped.notebook=()=>{const book=space.notebook();return {...book,notes:[...book.notes,section(book,route).note]};};
  scoped.saveNotebook=edited=>{
-  const book=structuredClone(space.notebook());
+  const original=space.notebook();
+  // Only the master and linked source receive edits at a session checkpoint.
+  const book={...original,notes:original.notes.map(n=>{
+   if(n.id===route.id){
+    const paper=n.paper,page=paper.pages[0];
+    return {...n,paper:{...paper,pages:[{...page,objects:page.objects.map(o=>
+     o.id===route.sectionId?{...o}:o)}]}};
+   }
+   return 'lesson-section-source-'+n.id===id?{...n}:n;
+  })};
   const {master,note,start,end,heading}=section(book,route);
   const updated=edited.notes.find(n=>n.id===id);
   const page=master.paper.pages[0];
