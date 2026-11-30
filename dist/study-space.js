@@ -37,6 +37,16 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  function notify(){const info=api.info();onStatus(info);for(const fn of statusListeners){try{fn(info);}catch{}}}
  function setStatus(text,state){if(status===text&&phase===state)return;status=text;phase=state;notify();}
  function cacheBackup(suffix,value){try{storage.setItem(workspaceKey(scope)+':'+suffix+':'+Date.now(),JSON.stringify(value));return true;}catch{return false;}}
+ async function recoveryBackup(value){
+  const suffix='recovery',key=workspaceKey(scope)+':'+suffix+':'+Date.now();
+  // Large notebooks can exceed the synchronous storage quota. Reuse the
+  // durable IndexedDB journal, but keep the recovery record separate from
+  // the rolling checkpoint so later edits cannot overwrite it.
+  if(cacheBackup(suffix,value))return;
+  try{if(await localCheckpoint.write(key,value)===false)throw Error('recovery write failed');}
+  catch{throw Error('เก็บฉบับกู้คืนไม่สำเร็จทั้งในเครื่องและ IndexedDB กรุณาส่งออกสำรองก่อนแก้ข้อมูลชนกัน');}
+ }
+ let resolving=false;
  async function restore(){
   payload=empty();revision=0;dirty=false;lastSync='';locked=false;cacheWarning='';pendingAttempt=null;receipt=receiptCache().read();
   cacheSavedAt=0;useIndexedCache=false;localCheckpointPending=false;cacheSerial++;
@@ -227,9 +237,24 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   async google(){if(!providers.google)throw Error('ยังไม่เปิด Google ใน Supabase Authentication');const {error}=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)throw error;},
   async signOut(){if(dirty||busy)await sync();if(dirty||busy||conflict)throw Error('ยังมีข้อมูลไม่บันทึกใน Supabase กรุณารอให้สำเร็จก่อนออกจากระบบ');const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;await switchUser(null);},
   async resolve(useLocal){
-   if(!user||!conflict)return;const ticket=epoch,remote=await fetchRemote(user.id);if(ticket!==epoch)return;
-   if(remote){if(!cacheBackup('recovery',{local:payload,remote:remote.payload}))throw Error('เก็บฉบับกู้คืนไม่สำเร็จ กรุณาส่งออกสำรองก่อนแก้ข้อมูลชนกัน');if(!useLocal){payload=validateEnvelope(remote.payload,validateState);dirty=false;onProgress(payload.progress);onChange();}if(useLocal&&remote.payload.migrations)payload.migrations=[...new Set([...(payload.migrations||[]),...remote.payload.migrations])];revision=remote.revision;lastSync=remote.updated_at;}
-   conflict=false;clearAttempt();rememberNotebook();persist();await sync();
+   if(!user||!conflict||resolving)return;
+   resolving=true;
+   const ticket=epoch,startEdit=edit;
+   const current=()=>{if(ticket!==epoch||disposed||edit!==startEdit||!conflict)throw Error('ข้อมูลเปลี่ยนระหว่างสำรอง กรุณาเลือกฉบับอีกครั้ง');};
+   try{
+    const remote=await fetchRemote(user.id);current();
+    if(!remote)throw Error('ไม่พบฉบับคลาวด์ ยังไม่ได้แทนที่ข้อมูลเครื่องนี้');
+    const incoming=validateEnvelope(remote.payload,validateState);
+    await recoveryBackup({local:clone(payload),remote:remote.payload,revision:remote.revision});current();
+    if(!useLocal){payload=incoming;dirty=false;onProgress(payload.progress);onChange();}
+    else{
+     if(remote.payload.migrations)payload.migrations=[...new Set([...(payload.migrations||[]),...remote.payload.migrations])];
+     dirty=true;
+    }
+    revision=remote.revision;lastSync=remote.updated_at;
+    conflict=false;clearAttempt();rememberNotebook();persist();await sync(true);
+    if(conflict||phase==='error'||dirty)throw Error(status);
+   }finally{resolving=false;}
   },
   async deleteNote(id){
    requireAccount();const ticket=epoch,deadline=Date.now()+30000;
