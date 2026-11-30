@@ -49,3 +49,35 @@ test('manual save then no-op undo state does not require duplicate RPC',async()=
   s.saveNotebook(current);assert.equal(s.info().dirty,false);await s.flush();assert.equal(c.calls.filter(x=>x==='workspace').length,1);
  }finally{s.dispose();}
 });
+
+for(const useLocal of [true,false])test('conflict recovery falls back to durable journal when Local Storage is full; local='+useLocal,async()=>{
+ const c=cloudFixture(),storage=memoryStorage(),journal=new Map();
+ const set=storage.setItem;storage.setItem=(k,v)=>{if(k.includes(':recovery:'))throw Error('QuotaExceededError');set(k,v);};
+ const s=createStudySpace({storage,progress:freshState(),clientFactory:()=>c.client,imageStore:imageCache(),settingsFetcher,checkpointStore:{write:async(k,v)=>{journal.set(k,structuredClone(v));return true;},read:async k=>journal.get(k)}});
+ try{
+  await s.init();s.saveNotebook({version:1,notes:[newNote({id:'n',title:'base'})]});await s.flush();
+  const local=structuredClone(s.notebook());local.notes[0].title='local newest';s.saveNotebook(local);
+  const remote=c.rows.get(c.owner.id);remote.payload.notebook.notes[0].title='remote';remote.revision++;
+  await s.sync();assert.equal(s.info().conflict,true);
+  await s.resolve(useLocal);
+  const recovery=[...journal.entries()].find(([k])=>k.includes(':recovery:'))?.[1];
+  assert.equal(recovery.local.notebook.notes[0].title,'local newest');assert.equal(recovery.remote.notebook.notes[0].title,'remote');
+  assert.equal(s.info().conflict,false);assert.equal(s.info().dirty,false);
+  assert.equal(s.notebook().notes[0].title,useLocal?'local newest':'remote');
+  assert.equal(c.rows.get(c.owner.id).payload.notebook.notes[0].title,useLocal?'local newest':'remote');
+ }finally{s.dispose();}
+});
+test('failed recovery in both storage backends never overwrites either snapshot',async()=>{
+ const c=cloudFixture(),storage=memoryStorage(),set=storage.setItem;
+ storage.setItem=(k,v)=>{if(k.includes(':recovery:'))throw Error('QuotaExceededError');set(k,v);};
+ const s=createStudySpace({storage,progress:freshState(),clientFactory:()=>c.client,imageStore:imageCache(),settingsFetcher,checkpointStore:{write:async()=>{throw Error('disk unavailable');},read:async()=>null}});
+ try{
+  await s.init();s.saveNotebook({version:1,notes:[newNote({id:'n',title:'base'})]});await s.flush();
+  const local=structuredClone(s.notebook());local.notes[0].title='local newest';s.saveNotebook(local);
+  const remote=c.rows.get(c.owner.id);remote.payload.notebook.notes[0].title='remote';remote.revision++;
+  await s.sync();await assert.rejects(s.resolve(true),/IndexedDB/);
+  assert.equal(s.info().conflict,true);assert.equal(s.notebook().notes[0].title,'local newest');
+  assert.equal(c.rows.get(c.owner.id).payload.notebook.notes[0].title,'remote');
+  assert.equal(c.calls.filter(x=>x==='workspace').length,1);
+ }finally{s.dispose();}
+});
