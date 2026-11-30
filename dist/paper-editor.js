@@ -1350,25 +1350,29 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   if(menuPosition)moveMenu(menuPosition.x,menuPosition.y);
   return true;
  }
+ function measureTextFrame(o,text,marks=[],alignmentWidth=0){
+  const available=Math.max(1,canvasWidth()-o.x);
+  Object.assign(textMeasure.style,{display:'inline-block',fontFamily:getComputedStyle(textarea).fontFamily,
+   fontSize:o.size+'px',fontWeight:o.bold?'700':'400',lineHeight:'1.5',
+   width:'max-content',maxWidth:'none',whiteSpace:'pre',overflowWrap:'normal'});
+  if(marks.length)textMeasure.innerHTML=formattedTextHTML({text,marks},esc,false,false);
+  else textMeasure.textContent=text;
+  // Keep the empty line containing the caret after a final Enter.
+  if(!text||text.endsWith('\n'))textMeasure.append('\u200b');
+  // offsetWidth is in paper coordinates even when the sheet is zoomed.
+  const w=Math.min(available,Math.max(32,alignmentWidth,textMeasure.offsetWidth+8));
+  Object.assign(textMeasure.style,{width:w+'px',maxWidth:w+'px',whiteSpace:'pre-wrap',overflowWrap:'anywhere'});
+  return {w,h:Math.max(Math.ceil(o.size*1.5),textMeasure.offsetHeight+3)};
+ }
  function fitRichBox(){
   if(!editing?.rich)return;
-  const {text,marks}=readRich(),o=editing.object,available=Math.max(1,canvasWidth()-o.x);
-  textMeasure.style.fontSize=o.size+'px';textMeasure.style.fontWeight=o.bold?'700':'400';
-  textMeasure.style.width='max-content';textMeasure.style.maxWidth='none';textMeasure.style.whiteSpace='pre';
-  textMeasure.innerHTML=formattedTextHTML({text,marks},esc,false,false);
-  const hasInlineAlign=marks.some(m=>m.align);
-  // Measure the longest explicit line before wrapping. Keep an existing
-  // manually enlarged box as the minimum width and expand with typing, up
-  // to the right paper edge. Mixed B/I/U text uses its real styled width.
-  const naturalWidth=Math.ceil(Math.max(textMeasure.scrollWidth,textMeasure.getBoundingClientRect().width))+14;
-  const width=Math.min(available,Math.max(32,o.w,editing.align||hasInlineAlign?(editing.alignWidth||0):0,naturalWidth));
-  textMeasure.style.width=width+'px';textMeasure.style.maxWidth=width+'px';
-  textMeasure.style.whiteSpace='pre-wrap';textMeasure.style.overflowWrap='anywhere';
-  editing.paperWidth=width;
-  editing.paperHeight=Math.min(Math.max(1,canvasLimit()-o.y),Math.max(o.h||0,Math.ceil(o.size*1.5),textMeasure.offsetHeight));
+  const {text,marks}=readRich(),o=editing.object;
+  const {w,h}=measureTextFrame(o,text,marks,editing.alignWidth);
+  editing.paperWidth=w;
+  editing.paperHeight=Math.min(Math.max(1,canvasLimit()-o.y),h);
   ensureCanvasHeight(o.y+editing.paperHeight);
-  rich.style.width=width+'px';
-  rich.style.minHeight=Math.max(o.size*1.5,editing.paperHeight)+'px';
+  rich.style.width=w+'px';rich.style.maxWidth=w+'px';
+  rich.style.minHeight=editing.paperHeight+'px';
  }
  function activateRich(){
   if(!editing)return;
@@ -1463,28 +1467,15 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  function fitTextBox(){
   if(!editing)return;
   const o=editing.object;
-  // Reset temporary measurements on every keystroke: stale widths must not stick.
-  textMeasure.style.display='inline-block';textMeasure.style.width='max-content';
-  textMeasure.style.maxWidth='none';textMeasure.style.whiteSpace='pre';
-  textMeasure.style.overflowWrap='normal';textMeasure.style.lineHeight='1.5';
-  textMeasure.textContent=textarea.value;
   const availableWidth=Math.max(1,canvasWidth()-o.x);
-  // Measure unwrapped text first. Growing only the textarea's height would
-  // cause premature line breaks (notably when returning to a saved text box).
-  const naturalWidth=Math.ceil(Math.max(textMeasure.scrollWidth,textMeasure.getBoundingClientRect().width))+14;
-  const width=Math.min(availableWidth,Math.max(32,o.w,editing.alignWidth||0,naturalWidth));
+  const {w:width,h}=measureTextFrame(o,textarea.value,[],editing.alignWidth);
   editing.paperWidth=width;
-  // Compute the real height at the actual paper width on every device,
-  // including desktop and Pencil. Only wrap at the paper's right edge or
-  // where the user explicitly entered a newline.
-  textMeasure.style.width=width+'px';textMeasure.style.maxWidth=width+'px';
-  textMeasure.style.whiteSpace='pre-wrap';textMeasure.style.overflowWrap='anywhere';
-  editing.paperHeight=Math.min(Math.max(1,canvasLimit()-o.y),Math.max(o.h||0,Math.ceil(o.size*1.5),textMeasure.offsetHeight+3));
+  editing.paperHeight=Math.min(Math.max(1,canvasLimit()-o.y),h);
   ensureCanvasHeight(o.y+editing.paperHeight);
   // Keep a comfortable editing target on iPad/phones even when the
   // text object itself is short. As text grows, the target expands past 250px
   // and the saved box uses its naturally measured width.
-  const visualWidth=Math.min(availableWidth,Math.max(250,width));
+  const visualWidth=editing.mobile?Math.min(availableWidth,Math.max(250,width)):width;
   textarea.style.width=visualWidth+'px';
   textarea.style.overflowY='hidden';
   textarea.style.height='1px';
@@ -1535,7 +1526,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   closeWordMenu();finishText();wordSelection=null;richSelection=null;
   formattingSelection=null;formattingControlActive=false;
   activePanel='text';
-  editing={align:o.align,lastText:o.text,links:o.links||[],marks:o.marks||[],rich:false,id:o.id,before:copy(page()),fresh:!page().objects.some(x=>x.id===o.id),object:copy(o)};
+  editing={align:o.align,alignWidth:(o.align&&o.align!=='left'||o.marks?.some(m=>m.align&&m.align!=='left'))?o.w:0,lastText:o.text,links:o.links||[],marks:o.marks||[],rich:false,id:o.id,before:copy(page()),fresh:!page().objects.some(x=>x.id===o.id),object:copy(o)};
   selected=new Set([o.id]);textarea.value=o.text;
   editing.mobile=window.matchMedia('(max-width:720px)').matches;
    if(editing.mobile){
@@ -1770,9 +1761,8 @@ bind(rich,'keyup',()=>{
   if(!value.trim())return;
   if(value.length>20000)throw Error('ข้อความยาวเกิน 20,000 ตัวอักษร กรุณาแบ่งวาง');
   const at=placement(),x=Math.min(canvasWidth()-32,Math.max(0,at.x));
-  const y=Math.max(0,at.y),w=Math.min(550,canvasWidth()-x);
-  const rows=value.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/Math.max(1,Math.floor(w/(fontSize*.65))))),0);
-  const h=Math.max(fontSize*1.5,Math.ceil(rows*fontSize*1.5));
+  const y=Math.max(0,at.y);
+  const {w,h}=measureTextFrame({x,size:fontSize},value);
   if(y+h>canvasLimit())throw Error('ข้อความยาวเกินพื้นที่กระดาษ');
   const item={id:uid(),type:'text',x,y,w,h,text:value,size:fontSize,color:defaultTextColor,bold:false};
   if(change(p=>p.objects.push(item))){selected=new Set([item.id]);setTool('select');draw();}
@@ -2568,7 +2558,7 @@ bind(rich,'keyup',()=>{
  bind($('#paper-word-custom-color'),'change',e=>applyWordFormat('color',e.target.value));
  bind($('#paper-global-text-color'),'change',e=>{
   const ink=textColor(e.target.value);if(!ink)return;
-  if(editing){if(currentWordSelection())applyWordFormat('color',ink);else {editing.object.color=ink;textarea.style.color=rich.style.color=ink;finishText(true);}}
+  if(editing)applyWordFormat('color',ink);
   else if(selected.size)change(p=>p.objects.forEach(o=>{if(selected.has(o.id)){if(o.type==='text'){o.color=ink;if(o.marks)o.marks=o.marks.map(m=>{const next={...m};delete next.color;return next;});}else if(o.type==='table')o.textColor=ink;}}));
   else{defaultTextColor=ink;say('ตั้งสีตัวอักษรสำหรับกล่องข้อความใหม่แล้ว');}
  });

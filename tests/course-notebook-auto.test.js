@@ -39,10 +39,13 @@ test('POL2303 session 2 opens alone and saves back without replacing adjacent se
  let {book,id}=openAllCourseNotes(validateNotebook({version:1,notes:['one','two','three'].map((key,i)=>note(key,i+1,'POL2303'))}),'POL2303');
  const shared={notebook:()=>book,saveNotebook:b=>{book=validateNotebook(b);}};
  const view=sessionView(shared,resolveCourseRoute(book,'two'));
- const edited=structuredClone(view.space.notebook()),page=edited.notes.at(-1).paper.pages[0];
+ const initial=view.space.notebook();
+ assert.equal(view.space.notebook(),initial);
+ const edited=structuredClone(initial),page=edited.notes.at(-1).paper.pages[0];
  assert.deepEqual(page.objects.map(o=>o.text).filter(Boolean),['content two']);
  page.objects[0].text='edited two';page.objects[0].y+=3000;page.height+=3000;
  view.space.saveNotebook(edited);
+ assert.notEqual(view.space.notebook(),initial);
  for(const [key,value] of [['one','content one'],['two','edited two'],['three','content three']]){
   const v=sessionView(shared,resolveCourseRoute(book,key));
   assert.deepEqual(v.space.notebook().notes.at(-1).paper.pages[0].objects.map(o=>o.text).filter(Boolean),[value]);

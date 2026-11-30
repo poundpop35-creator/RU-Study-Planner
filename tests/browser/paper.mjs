@@ -11,6 +11,7 @@ await new Promise(r=>server.listen(3000,'127.0.0.1',r));await mkdir('test-result
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAAA2ElEQVR4nO3QQRHAIADAMMD4NOAFgVOw65M9EgW9zmefwbd1O+DvDAoGBYOCQcGgYFAwKBgUDAoGBYOCQcGgYFAwKBgUDAoGBYOCQcGgYFAwKBgUDAoGBYOCQcGgYFAwKBgUDAoGBYOCQcGgYFAwKBgUDAoGBYOCQcGgYFAwKBgUDAoGBYOCQcGgYFAwKBgUDAoGBYOCQcGgYFAwKBgUDAoGBYOCQcGgYFAwKBgUDAoGBYOCQcGgYFAwKBgUDAoGBYOCQcGgYFAwKBgUDAoGBYOCQcGgYFB4AXO7AoQ4sya6AAAAAElFTkSuQmCC','base64');
 const wait=async(fn)=>{const until=Date.now()+15000;while(!await fn()){if(Date.now()>until)throw Error('Timed out waiting for state');await new Promise(r=>setTimeout(r,100));}};
 for(const [name,type,mobile] of [['desktop',chromium,false],['tablet',chromium,false],['mobile-webkit',webkit,true]]){
+ if(process.env.PAPER_TEST==='cursor-color'&&name!=='desktop')continue;
  const browser=await type.launch(type===chromium&&process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{});let row={revision:1,updated_at:new Date().toISOString(),payload:{version:1,progress:freshState(),notebook:{version:1,notes:[newNote({id:'browser-note',title:'สมุดทดสอบ · POL1101',text:'ต้นฉบับบทเรียน\nรัฐและอำนาจ'})]}}},offline=false,delaySave=null;
  const errors=[],images=new Map();
  const setup=async()=>{const context=await browser.newContext(mobile?{...devices['iPhone 13']}:{viewport:{width:name==='tablet'?768:1280,height:1000}});
@@ -177,6 +178,63 @@ for(const [name,type,mobile] of [['desktop',chromium,false],['tablet',chromium,f
    const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());
    return {x:p.x,y:p.y};
   },[x,y]);
+  if(process.env.PAPER_TEST==='cursor-color'){
+   await click('select');
+   const text=page.locator('#paper-svg [data-object]').first();
+   const box=await text.boundingBox();await page.mouse.click(box.x+8,box.y+8);
+   const picker=page.locator('#paper-selected-text-color');
+   await picker.evaluate(el=>{
+    for(let i=0;i<60;i++){el.value='#0011'+i.toString(16).padStart(2,'0');el.dispatchEvent(new Event('input',{bubbles:true}));}
+    el.value='#226688';el.dispatchEvent(new Event('change',{bubbles:true}));
+   });
+   await click('save');
+   assert.ok(row.payload.notebook.notes[0].paper.pages[0].objects.some(o=>o.color==='#226688'));
+   await click('text');
+   const where=await point(90,270);await page.mouse.click(where.x,where.y);
+   const input=page.locator('#paper-text-input');
+   const width=()=>input.evaluate(el=>el.offsetWidth);
+   await input.fill('ต้นทุนต่อหน่วย '.repeat(10));const wide=await width();
+   await page.waitForTimeout(1450);
+   await input.fill('ต้นทุนต่อหน่วย\nผลผลิต');const narrow=await width();
+   assert.ok(narrow<wide/2,'an autosaved long line shrinks after a line break');
+   await click('save');
+   const stored=row.payload.notebook.notes[0].paper.pages[0].objects.find(o=>o.text==='ต้นทุนต่อหน่วย\nผลผลิต');
+   assert.equal(stored.w,narrow);
+   await click('text');await page.mouse.click(where.x+8,where.y+8);
+   await input.evaluate(el=>el.setSelectionRange(0,4));
+   await page.locator('#paper-text-ribbon [data-word-color]').first().click();
+   const rich=page.locator('#paper-rich-editor');
+   await rich.fill('งบประมาณต่อหัว '.repeat(8));
+   await page.waitForTimeout(1450);
+   const richWidth=await rich.evaluate(el=>el.offsetWidth);
+   await rich.fill('งบประมาณ\nผลผลิต');
+   assert.ok(await rich.evaluate(el=>el.offsetWidth)<richWidth/2);
+   await click('save');
+   await click('zoom-in');
+   await page.locator('.paper-viewport').evaluate(el=>{el.scrollTop=120;});
+
+   await click('select');
+   for(const [index,method] of ['picker','paste','drop'].entries()){
+    const x=145+index*91,y=350+index*60,screen=await point(x,y);
+    await page.mouse.click(screen.x,screen.y);
+    if(method==='picker'){
+     const choosing=page.waitForEvent('filechooser');await click('image');
+     await (await choosing).setFiles({name:'note.png',mimeType:'image/png',buffer:png});
+    }else{
+     await page.evaluate(({method,screen,bytes})=>{
+      const data=new DataTransfer();data.items.add(new File([Uint8Array.from(bytes)],'note.png',{type:'image/png'}));
+      const svg=document.querySelector('#paper-svg');
+      if(method==='paste')document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+      else svg.dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true,clientX:screen.x,clientY:screen.y}));
+     },{method,screen,bytes:[...png]});
+    }
+    await wait(()=>page.locator('#paper-svg image').count().then(n=>n===index+1));
+    await click('save');
+    const image=row.payload.notebook.notes[0].paper.pages[0].objects.filter(o=>o.type==='image').at(-1);
+    assert.ok(Math.abs(image.x-x)<2&&Math.abs(image.y-y)<2,method+' used '+image.x+','+image.y);
+   }
+   assert.deepEqual(errors,[]);console.log('desktop color and image placement PASS');continue;
+  }
   const toolbar=page.locator('.paper-toolbar');
   const toolOrder=await page.locator('.paper-toolset>button[data-paper]').evaluateAll(items=>items.map(el=>el.dataset.paper));
   assert.deepEqual(toolOrder.slice(0,2),['select','hand'],'Select and Pan are the first two neighboring notebook tools');
@@ -257,7 +315,7 @@ for(const [name,type,mobile] of [['desktop',chromium,false],['tablet',chromium,f
      assert.ok(await page.locator('#paper-text-ribbon').isVisible(),'formatting stays in a compact strip');
      const paperScale=await typingBox.evaluate(el=>el.getBoundingClientRect().width/el.offsetWidth);
      assert.ok(paperScale>=.9,'paper zoom is readable on a phone');
-    }else assert.ok(small.w>=250&&small.h<60,'leave room to handwrite after existing words');
+    }else assert.ok(small.w>=32&&small.w<250&&small.h<60,'the desktop frame fits a short word');
    await typingBox.fill('พิมพ์ข้อความยาวขึ้นโดยไม่ตัดบรรทัดเอง');const medium=await size();
    assert.ok(medium.w>small.w+40,'text box width must grow with a single line of text');
    assert.ok(medium.h<=small.h+8,'an ordinary sentence must stay on one line while paper width is available');
@@ -818,7 +876,7 @@ for(const [name,type,mobile] of [['desktop',chromium,false],['tablet',chromium,f
    // retained while choosing a new color, not silently dropped.
    const customInk=wordRibbon.locator('#paper-word-custom-color');
    await customInk.dispatchEvent('pointerdown',{bubbles:true,pointerType:'mouse'});
-   await customInk.evaluate(input=>{input.value='#0c8d53';input.dispatchEvent(new Event('input',{bubbles:true}));});
+   await customInk.evaluate(input=>{input.value='#0c8d53';input.dispatchEvent(new Event('change',{bubbles:true}));});
    assert.ok((await page.locator('#paper-rich-editor').innerHTML()).includes('color:#0c8d53'),'desktop color picker changes selected words after it receives focus');
    await page.locator('#paper-rich-editor').dispatchEvent('contextmenu',{bubbles:true,cancelable:true,clientX:140,clientY:235});
    assert.ok(await miniToolbar.isVisible(),'right-click works on rich text after formatting');

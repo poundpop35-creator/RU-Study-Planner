@@ -21,7 +21,15 @@ export function sessionView(space,route){
  if(!route.sectionId)return {space,id:route.id};
  const id=route.sectionId;
  const scoped=Object.create(space);
- scoped.notebook=()=>{const book=space.notebook();return {...book,notes:[...book.notes,section(book,route).note]};};
+ let previousBook,projectedBook;
+ scoped.notebook=()=>{
+  const book=space.notebook();
+  if(book!==previousBook){
+   projectedBook={...book,notes:[...book.notes,section(book,route).note]};
+   previousBook=book;
+  }
+  return projectedBook;
+ };
  scoped.saveNotebook=edited=>{
   const original=space.notebook();
   // Only the master and linked source receive edits at a session checkpoint.
