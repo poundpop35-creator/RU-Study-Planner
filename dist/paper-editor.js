@@ -1,3 +1,4 @@
+import {paperPlacement,fitPlacement} from './paper-placement.js?v=20261130-placement';
 import {paperSaveStatus} from './paper-save-status.js?v=20261129-clear-sync';
 import {moveJournal,positionEdits,applyPositionJournal} from './paper-move-journal.js?v=20261129-local-first';
 import {paperIdle,PAPER_IDLE_MS} from './paper-idle.js?v=20261129-quiet';
@@ -158,6 +159,9 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   root.classList.toggle('paper-has-draft',!!unsaved);
   root.classList.toggle('paper-ink-pending',!!pendingEdits());
   root.classList.toggle('paper-recovery-warning',!!(inkStorageFailed||info.recoveryCacheWarning));
+  // An IndexedDB checkpoint acknowledgement releases the retained ink journal
+  // without waiting for a cloud save or requiring a manual retry.
+  if(inkStorageFailed&&!info.recoveryCacheWarning&&pendingEdits()&&!inkTimer&&!closed)scheduleInk();
   const state=paperSaveStatus(info,{draft:!!unsaved,pending:!!pendingEdits(),journalFailed:inkStorageFailed});
   for(const [el,label,phase] of [[$('.paper-local'),state.local,state.localPhase],[$('.paper-cloud'),state.cloud,state.cloudPhase]]){
    if(!el)continue;if(el.textContent!==label)el.textContent=label;if(el.dataset.phase!==phase)el.dataset.phase=phase;
@@ -196,7 +200,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   try{for(const p of model.pages){const prior=before.pages.find(v=>v.id===p.id);if(prior&&!history.recordAppends(prior,p,before.pages.indexOf(prior)))history.clear();}}catch{history.clear();}
   // Do not erase the stroke journal if the workspace recovery cache failed.
   // It remains until an explicit successful online save, or the next checkpoint.
-  if(space.info().recoveryCacheWarning){inkStorageFailed=true;pendingInkLayer.replaceChildren();say('สำรองสมุดในเครื่องไม่สำเร็จ · กดบันทึกงานให้เสร็จก่อนออก',true);return false;}
+  if(space.info().recoveryCacheWarning){inkStorageFailed=true;pendingInkLayer.replaceChildren();say(space.info().localCheckpointPending?'กำลังเก็บสำรองในเครื่อง · ไม่เกี่ยวกับคลาวด์':'สำรองสมุดในเครื่องไม่สำเร็จ · กดซิงก์ตอนนี้หรือสำรองงาน',true);return false;}
   clearLocalEdits();inkStorageFailed=false;pendingInkLayer.replaceChildren();syncLocalStatus();
   $('[data-paper="undo"]').disabled=!history.canUndo;
   return true;
@@ -725,7 +729,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  root.append(captureHelp);
  const [chooseCapture,closeCapture]=captureHelp.querySelectorAll('button');
  bind(closeCapture,'click',()=>captureHelp.close());
- bind(chooseCapture,'click',()=>{captureHelp.close();$('#paper-image-file').click();});
+ bind(chooseCapture,'click',()=>{captureHelp.close();chooseImageFile();});
  function explainCapture(conflict){
   captureHelp.querySelector('p').textContent=conflict?'สมุดมีข้อมูลสองฉบับ จึงยังเพิ่มรูปไม่ได้ เปิดข้อมูลและการซิงก์เพื่อตรวจฉบับที่จะเก็บ แล้วกลับมาเพิ่มรูปอีกครั้ง':'บน iPhone ที่มี Face ID ให้กดปุ่มด้านข้างและเพิ่มเสียงพร้อมกัน บันทึกภาพไปที่รูปภาพ แล้วกด “เลือกรูปหน้าจอ” หากใช้เครื่องอื่น ให้แคปด้วยปุ่มของเครื่องก่อน';
   captureHelp.querySelector('a').hidden=!conflict;
@@ -1575,7 +1579,8 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
    showTextRibbon();
   }
   if(edit.fresh&&!o.text.trim()){selected.clear();draw();return;}
-  const unchanged=!edit.fresh&&o.text===edit.object.text&&o.w===edit.object.w&&o.h===edit.object.h&&o.align===edit.object.align&&o.bold===edit.object.bold&&JSON.stringify(o.marks||[])===JSON.stringify(edit.object.marks||[])&&JSON.stringify(o.links||[])===JSON.stringify(edit.object.links||[]);
+  // Compare against the committed object, not the editable copy whose color/format may already have changed.
+  const unchanged=!edit.fresh&&samePaperValue(o,page().objects.find(v=>v.id===o.id));
   if(unchanged){if(!keepOpen)draw();return;}
   if(change(p=>{const i=p.objects.findIndex(v=>v.id===o.id);if(i>=0)p.objects[i]=o;else p.objects.push(o);})&&keepOpen){edit.object=o;edit.fresh=false;}
  }
@@ -1724,7 +1729,10 @@ bind(rich,'keyup',()=>{
  // In-app Word-style right-click menu. This is local to the notebook canvas,
  // so browser menus elsewhere in the application are not affected.
  const canvasMenu=$('#paper-context-menu');
- let contextAnchor={x:100,y:100},pasteCount=0;
+ let contextAnchor={x:100,y:100},pasteCount=0,lastCanvasCursor=null,filePlacement=null;
+ function trackCanvasCursor(e){if(e.pointerType!=='touch'&&svg.contains(e.target)&&!navigationTouches.has(e.pointerId))lastCanvasCursor={x:e.clientX,y:e.clientY,pageId};}
+ function placement(){const cursor=lastCanvasCursor?.pageId===pageId?lastCanvasCursor:null;return {pageId,...paperPlacement(cursor,svg.getBoundingClientRect(),viewport.getBoundingClientRect(),canvasWidth(),continuous()?virtualHeight:PAGE_H)};}
+ function chooseImageFile(){filePlacement=placement();$('#paper-image-file').click();}
  const clipboardHere=()=>objectClipboard?.scope===scope&&objectClipboard.objects.length>0;
  const inTextField=target=>!!target?.closest?.('input,textarea,select,[contenteditable=true]');
  const modalOpen=()=>!!document.querySelector('dialog[open]');
@@ -1750,7 +1758,7 @@ bind(rich,'keyup',()=>{
  function pasteObjects(anchor){
   if(!clipboardHere())return false;
   writable();const clip=objectClipboard,box=bounds(clip.objects);if(!box)return false;
-  const offset=24*(pasteCount+1),at=anchor||(clip.source===id&&clip.pageId===pageId?{x:box.x+offset,y:box.y+offset}:{x:viewport.scrollLeft/scale+45,y:viewport.scrollTop/scale+45});
+  const at=anchor||placement();
   if(box.w>canvasWidth()||box.h>canvasLimit())throw Error('กลุ่มใหญ่เกินพื้นที่กระดาษนี้');
   const dx=Math.max(-box.x,Math.min(canvasWidth()-box.x-box.w,at.x-box.x));
   const dy=Math.max(-box.y,Math.min(canvasLimit()-box.y-box.h,at.y-box.y));
@@ -1761,8 +1769,8 @@ bind(rich,'keyup',()=>{
  function pasteText(value){
   if(!value.trim())return;
   if(value.length>20000)throw Error('ข้อความยาวเกิน 20,000 ตัวอักษร กรุณาแบ่งวาง');
-  const x=Math.min(canvasWidth()-32,Math.max(0,viewport.scrollLeft/scale+45));
-  const y=Math.max(0,viewport.scrollTop/scale+45),w=Math.min(550,canvasWidth()-x);
+  const at=placement(),x=Math.min(canvasWidth()-32,Math.max(0,at.x));
+  const y=Math.max(0,at.y),w=Math.min(550,canvasWidth()-x);
   const rows=value.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/Math.max(1,Math.floor(w/(fontSize*.65))))),0);
   const h=Math.max(fontSize*1.5,Math.ceil(rows*fontSize*1.5));
   if(y+h>canvasLimit())throw Error('ข้อความยาวเกินพื้นที่กระดาษ');
@@ -1805,7 +1813,7 @@ bind(rich,'keyup',()=>{
   if(!wordMenu.hidden&&event.target.closest('#paper-text-input,#paper-rich-editor'))return;
   closeWordMenu();
   event.preventDefault();
-  const at=point(event);
+  trackCanvasCursor(event);const at=point(event);
   contextAnchor={x:Math.max(0,Math.min(canvasWidth(),at.x)),y:Math.max(0,Math.min(canvasLimit(),at.y))};
   const target=[...page().objects].reverse().find(o=>
    o.type==='stroke'?strokeHit(o,at,8/scale):
@@ -1887,7 +1895,7 @@ bind(rich,'keyup',()=>{
   if(dragPointer&&gesture?.kind==='move')pointerMove(dragPointer);
  }
  function pointerDown(e){
-  activity();
+  trackCanvasCursor(e);activity();
   // Navigation touches remain independent of a Pencil object drag.
   if(e.pointerType==='pen'&&gesture?.fingerObject){e.preventDefault();return;}
   if(e.pointerType==='pen'&&finger){finger=false;syncInputControls();}
@@ -2016,6 +2024,7 @@ bind(rich,'keyup',()=>{
   scheduleDraw();
  }
  function pointerMove(e){
+  trackCanvasCursor(e);
   if(navigationTouches.has(e.pointerId)||pointers.has(e.pointerId))activity();
   if(navigationTouches.has(e.pointerId)){e.preventDefault();moveNavigation(e);return;}
   if(gesture?.kind==='move'&&pointers.has(e.pointerId)){
@@ -2218,16 +2227,17 @@ bind(rich,'keyup',()=>{
   if(e.detail>=2)editFromDesktopDoubleClick(e);
  });
  bind(viewport,'wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();const r=viewport.getBoundingClientRect();zoomAt(zoom*Math.exp(-e.deltaY*.005),e.clientX-r.left,e.clientY-r.top);}},{passive:false});
- async function insertImages(files){
-  finishText();loadingImages++;try{for(const file of files){writable();say('กำลังส่งรูปขึ้น Supabase…');const imageId=await space.uploadImage(file);if(closed)return;const url=URL.createObjectURL(file),img=new Image();img.src=url;await img.decode();if(closed){URL.revokeObjectURL(url);return;}images.set(imageId,url);imageVersion++;const w=Math.min(620,img.naturalWidth),height=Math.min(900,w*img.naturalHeight/img.naturalWidth),actualW=height*img.naturalWidth/img.naturalHeight;
-   const visibleTop=continuous()?viewport.scrollTop/Math.max(scale,.01):0;
-   const imageY=Math.min(canvasLimit()-height,Math.max(80,visibleTop+70));
-   ensureCanvasHeight(imageY+height);
-   const o={id:uid(),type:'image',x:(PAGE_W-actualW)/2,y:imageY,w:actualW,h:height,imageId};if(change(p=>p.objects.push(o))){selected=new Set([o.id]);tool='select';activePanel='select';collapsePhoneMore();draw();}}
+ async function insertImages(files,anchor=placement()){
+  finishText();loadingImages++;let n=0;try{for(const file of files){
+   if(closed||pageId!==anchor.pageId)throw Error('เปลี่ยนหน้ากระดาษแล้ว กรุณาเลือกตำแหน่งแทรกรูปใหม่');writable();say('กำลังส่งรูปขึ้น Supabase…');const imageId=await space.uploadImage(file);if(closed)return;const url=URL.createObjectURL(file),img=new Image();img.src=url;await img.decode();if(closed){URL.revokeObjectURL(url);return;}images.set(imageId,url);imageVersion++;const w=Math.min(620,img.naturalWidth),height=Math.min(900,w*img.naturalHeight/img.naturalWidth),actualW=height*img.naturalWidth/img.naturalHeight;
+   if(pageId!==anchor.pageId){URL.revokeObjectURL(url);images.delete(imageId);throw Error('เปลี่ยนหน้ากระดาษแล้ว กรุณาแทรกรูปใหม่');}
+   const wFit=Math.min(actualW,canvasWidth()),hFit=height*wFit/actualW,at=fitPlacement({x:anchor.x+n*20,y:anchor.y+n*20},wFit,hFit,canvasWidth(),canvasLimit());n++;
+   ensureCanvasHeight(at.y+hFit);
+   const o={id:uid(),type:'image',...at,w:wFit,h:hFit,imageId};if(change(p=>p.objects.push(o))){selected=new Set([o.id]);tool='select';activePanel='select';collapsePhoneMore();draw();}}
   }catch(err){say(err.message,true);}finally{loadingImages--;}
  }
- bind($('#paper-image-file'),'change',e=>{insertImages([...e.target.files]);e.target.value='';});
- bind(svg,'dragover',e=>e.preventDefault());bind(svg,'drop',e=>{e.preventDefault();insertImages([...e.dataTransfer.files]);});
+ bind($('#paper-image-file'),'change',e=>{const at=filePlacement||placement();filePlacement=null;insertImages([...e.target.files],at);e.target.value='';});
+ bind(svg,'dragover',e=>e.preventDefault());bind(svg,'drop',e=>{e.preventDefault();insertImages([...e.dataTransfer.files],{pageId,...point(e)});});
 
  function fileList(){
   const files=currentNote()?.files||[];
@@ -2430,7 +2440,7 @@ bind(rich,'keyup',()=>{
     const imageId=await space.uploadImage(result.blob);if(closed)return;
     change(p=>{const target=p.objects.find(item=>item.id===o.id);if(target&&target.imageId===o.imageId)Object.assign(target,{imageId,w:Math.max(1,target.w*result.widthFraction),h:Math.max(1,target.h*result.heightFraction)});});return;
    }
-   if(action==='image'){$('#paper-image-file').click();return;}
+   if(action==='image'){chooseImageFile();return;}
    finishText();
    if(action==='save'){b.disabled=true;try{const ok=flushInk();if(!ok&&(unsaved||!inkStorageFailed)||unsaved&&!persist(unsaved))return;await space.flush();if(pendingEdits()&&inkStorageFailed&&!gesture&&samePaperValue(model,storedBase)&&ink.entries.every(e=>model.pages.some(p=>p.id===e.pageId&&p.objects.some(o=>o.id===e.stroke.id)))){clearLocalEdits();inkStorageFailed=false;pendingInkLayer.replaceChildren();}say(pendingEdits()||space.info().dirty?'งานล่าสุดยังรอซิงก์ · จดต่อได้':'ซิงก์คลาวด์สำเร็จ');}finally{b.disabled=false;}return;}
    if(action==='discard-draft'){if(await confirmNoteDelete('งานค้างที่ยังไม่บันทึก (ควรกดสำรองงานค้างก่อน)')){unsaved=null;draftBase=null;draftReason='';moveRecoveryBlocked=false;clearLocalEdits();model=storedBase;cachedPage=null;draw();pendingInkLayer.replaceChildren();inkStorageFailed=false;localStorage.removeItem(draftKey);syncLocalStatus();refresh(space);say('กลับมาที่ฉบับที่บันทึกแล้ว');}}
@@ -2555,14 +2565,14 @@ bind(rich,'keyup',()=>{
   const size=textSize(e.target.value,fontSize);e.target.value=String(size);fontSize=size;
   change(p=>p.objects.forEach(o=>{if(selected.has(o.id)&&o.type==='text'){o.size=size;o.h=Math.max(o.h,Math.ceil(size*1.5));}}));
  });
- bind($('#paper-word-custom-color'),'input',e=>applyWordFormat('color',e.target.value));
- bind($('#paper-global-text-color'),'input',e=>{
+ bind($('#paper-word-custom-color'),'change',e=>applyWordFormat('color',e.target.value));
+ bind($('#paper-global-text-color'),'change',e=>{
   const ink=textColor(e.target.value);if(!ink)return;
   if(editing){if(currentWordSelection())applyWordFormat('color',ink);else {editing.object.color=ink;textarea.style.color=rich.style.color=ink;finishText(true);}}
   else if(selected.size)change(p=>p.objects.forEach(o=>{if(selected.has(o.id)){if(o.type==='text'){o.color=ink;if(o.marks)o.marks=o.marks.map(m=>{const next={...m};delete next.color;return next;});}else if(o.type==='table')o.textColor=ink;}}));
   else{defaultTextColor=ink;say('ตั้งสีตัวอักษรสำหรับกล่องข้อความใหม่แล้ว');}
  });
- for(const input of root.querySelectorAll('[data-table-style]'))bind(input,'input',e=>{
+ for(const input of root.querySelectorAll('[data-table-style]'))bind(input,'change',e=>{
   const ink=textColor(e.target.value),key=e.target.dataset.tableStyle;
   if(!ink||!['headerBg','bodyBg','borderColor','textColor','headerTextColor'].includes(key))return;
   change(p=>p.objects.forEach(o=>{if(selected.has(o.id)&&o.type==='table')o[key]=ink;}));
@@ -2617,11 +2627,11 @@ bind(rich,'keyup',()=>{
  bind(borderColor,'change',()=>setTextBorder({color:borderColor.value}));
  bind(borderWidth,'change',()=>{const n=Number(borderWidth.value);if(borderWidth.value&&Number.isFinite(n))setTextBorder({width:Math.max(1,Math.min(20,n))});else syncTextBorder();});
  bind(borderStyle,'change',()=>setTextBorder({style:borderStyle.value}));
- bind(selectedTextPicker,'input',()=>{const input=$('#paper-global-text-color');input.value=selectedTextPicker.value;input.dispatchEvent(new Event('input',{bubbles:true}));});
+ bind(selectedTextPicker,'change',()=>{const input=$('#paper-global-text-color');input.value=selectedTextPicker.value;input.dispatchEvent(new Event('change',{bubbles:true}));});
  for(const id of ['paper-selected-stroke-color','paper-selected-fill-color','paper-text-border-color'])addQuickColors($('#'+id),'change');
- for(const id of ['paper-global-text-color','paper-selected-text-color'])addQuickColors($('#'+id),'input');
+ for(const id of ['paper-global-text-color','paper-selected-text-color'])addQuickColors($('#'+id),'change');
  const tableTarget=$('#paper-table-color-target');
- const tableColorFields=[...root.querySelectorAll('[data-table-style]')].map(input=>({key:input.dataset.tableStyle,box:addQuickColors(input,'input')}));
+ const tableColorFields=[...root.querySelectorAll('[data-table-style]')].map(input=>({key:input.dataset.tableStyle,box:addQuickColors(input,'change')}));
  const showTableColor=()=>{for(const item of tableColorFields)item.box.hidden=item.key!==tableTarget.value;};
  bind(tableTarget,'change',showTableColor);showTableColor();
  for(const input of root.querySelectorAll('.paper-quick-color-field input[type=color]')){bind(input,'input',syncQuickColors);bind(input,'change',syncQuickColors);}

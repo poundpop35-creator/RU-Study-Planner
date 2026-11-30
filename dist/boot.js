@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261129-clear-sync'); }
+try { await import('./app.js?v=20261130-placement'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
