@@ -1,4 +1,4 @@
-import {validatePaper} from './paper-core.js?v=20261130-bucket';
+import {validatePaper} from './paper-core.js?v=20261130-region';
 import {validateFiles,storedDocuments} from './note-files.js?v=20261124-documents20';
 import {validateCourseMaterials} from './course-materials.js?v=20261124-documents20';
 // Store a small, validated Delta rather than trusting saved HTML.

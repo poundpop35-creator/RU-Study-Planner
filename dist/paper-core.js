@@ -1,6 +1,6 @@
 import {validateLinks} from './word-links.js';
 import {validateMarks} from './paper-rich-text.js?v=20261121-paper-format';
-import {shapes,lineStyles} from './paper-shapes.js?v=20261130-bucket';
+import {shapes,lineStyles} from './paper-shapes.js?v=20261130-region';
 import {validateTableCells} from './paper-table.js?v=20261121-paper-format';
 import {validTip} from './paper-pen-tips.js?v=20261124-tips';
 export const PAGE_W=900,PAGE_H=1273;

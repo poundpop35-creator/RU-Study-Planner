@@ -1,8 +1,8 @@
-import {closedInk} from './paper-bucket.js?v=20261130-bucket';
-import {PAGE_W,PAGE_H,inkPadding,pageHeight,continuousContentHeight} from './paper-core.js?v=20261130-bucket';
+import {closedInk} from './paper-bucket.js?v=20261130-region';
+import {PAGE_W,PAGE_H,inkPadding,pageHeight,continuousContentHeight} from './paper-core.js?v=20261130-region';
 import {renderTipStroke,validTip} from './paper-pen-tips.js?v=20261129-smooth-nib';
 import {formattedTextHTML} from './paper-rich-text.js?v=20261121-paper-format';
-import {shapeSVG} from './paper-shapes.js?v=20261130-bucket';
+import {shapeSVG} from './paper-shapes.js?v=20261130-region';
 import {tableSVG} from './paper-table.js?v=20261121-paper-format';
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const round=n=>Math.round(n*100)/100;

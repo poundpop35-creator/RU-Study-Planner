@@ -1,4 +1,6 @@
-import {bucketTarget,setBucketFill,fillContains,fillable} from './paper-bucket.js?v=20261130-bucket';
+import {computeRegion} from './paper-region-client.js?v=20261130-region';
+import {regionContains} from './paper-region-fill.js?v=20261130-region';
+import {bucketTarget,setBucketFill,fillContains,fillable} from './paper-bucket.js?v=20261130-region';
 import {paperPlacement,fitPlacement} from './paper-placement.js?v=20261130-placement';
 import {paperSaveStatus} from './paper-save-status.js?v=20261129-clear-sync';
 import {moveJournal,positionEdits,applyPositionJournal} from './paper-move-journal.js?v=20261129-local-first';
@@ -7,11 +9,11 @@ import {inkQueue,addInkSample,appendQueuedInk} from './paper-ink-queue.js?v=2026
 import {createPaperDrawCache} from './paper-draw-cache.js?v=20261129-local-first';
 import {PEN_TIPS,tipSettings,validTip} from './paper-pen-tips.js?v=20261129-smooth-nib';
 import {paperColors} from './paper-colors.js?v=20261124-seven-colors';
-import {notebookHistory} from './paper-page-history.js?v=20261130-bucket';
+import {notebookHistory} from './paper-page-history.js?v=20261130-region';
 import {confirmNoteDelete} from './note-delete-dialog.js?v=20261118-edit2';
-import {PAGE_W,PAGE_H,MAX_CANVAS_HEIGHT,pageHeight,continuousContentHeight,toContinuousPaper,toPagedPaper,emptyPage,uid,paperFor,imageLink,validatePaper,strokeObject,bounds,contains,inPolygon,strokeHit,pageHistory,copy,mergePaper,samePaperValue,penWidth,highlightWidth,PEN_WIDTH_PRESETS,HIGHLIGHT_WIDTH_PRESETS,expandSelection,selectionGroupState,changeObjectGroups,cloneGroupedObjects,scaleGroupObject} from './paper-core.js?v=20261130-bucket';
-import {printBoundaryGuides,pageSVG,printableSheets,objectSVG,esc} from './paper-render.js?v=20261130-bucket';
-import {singlePrintSheet} from './paper-single-print.js?v=20261130-bucket';
+import {PAGE_W,PAGE_H,MAX_CANVAS_HEIGHT,pageHeight,continuousContentHeight,toContinuousPaper,toPagedPaper,emptyPage,uid,paperFor,imageLink,validatePaper,strokeObject,bounds,contains,inPolygon,strokeHit,pageHistory,copy,mergePaper,samePaperValue,penWidth,highlightWidth,PEN_WIDTH_PRESETS,HIGHLIGHT_WIDTH_PRESETS,expandSelection,selectionGroupState,changeObjectGroups,cloneGroupedObjects,scaleGroupObject} from './paper-core.js?v=20261130-region';
+import {printBoundaryGuides,pageSVG,printableSheets,objectSVG,esc} from './paper-render.js?v=20261130-region';
+import {singlePrintSheet} from './paper-single-print.js?v=20261130-region';
 import {imageHandles,resizeImage,cropImage} from './paper-images.js';
 import {readAttachment,downloadAttachment} from './note-files.js?v=20261124-documents20';
 import {replaceLink,moveLinks} from './word-links.js';
@@ -20,11 +22,11 @@ import {applyListPrefix} from './paper-list-prefix.js?v=20261123-list-v1';
 import {chooseWordTarget} from './word-link-dialog.js?v=20261124-documents20';
 import {openNoteFile,openNoteFileTab} from './file-viewer.js?v=20261124-file-tab';
 import {openSharedCourseMaterials,courseMaterialLabel} from './course-materials-ui.js?v=20261124-file-tab';
-import {makeShape,resizeShape,shapeAngle,shapeContains,eraserTargetHit,isJoinable,snapLinePoint,snapMovedLine} from './paper-shapes.js?v=20261130-bucket';
+import {makeShape,resizeShape,shapeAngle,shapeContains,eraserTargetHit,isJoinable,snapLinePoint,snapMovedLine} from './paper-shapes.js?v=20261130-region';
 import {recognizeHeldShape,recognizeDrawnShape,diagramSegments,hasBranchJunction,rulerProject,rulerSnap,rulerSVG} from './paper-geometry.js?v=20261123-shapes-eraser-v4';
 import {mountTableEditor} from './paper-table-ui.js?v=20261124-notebook-v2';
 import {tableWithCells,tableGrid,tableStyle} from './paper-table.js?v=20261121-paper-format';
-import {isCourseNotebook,sessionSections,appendSession,contentBottom,assertLinkedHeadings,protectsNote} from './course-notebook.js?v=20261130-bucket';
+import {isCourseNotebook,sessionSections,appendSession,contentBottom,assertLinkedHeadings,protectsNote} from './course-notebook.js?v=20261130-region';
 let active=null,objectClipboard=null;
 const objectMime='application/x-ru-notebook-selection';
 export function refreshPaper(space,id){return active?.id===id?active.refresh(space):false;}
@@ -619,7 +621,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   say(({shape:'เลือกชนิดรูปทรงจากไอคอน แล้วลากบนกระดาษ',
    straighten:'วาดรูปทรงหรือผังกิ่งก้าน แล้วยกปากกาเพื่อจัดเส้น',
    pen:'ใช้ปากกาเขียน · เปิดนิ้วเขียนหากต้องการ',
-   bucket:'เลือกสีแล้วแตะภายในรูปปิด · นิ้วเลื่อนกระดาษได้',highlight:'ลากเพื่อไฮไลต์',eraser:'ลากผ่านเส้นเพื่อลบทั้งเส้น',
+   bucket:'แตะพื้นที่ปิดจากเส้นเดียวหรือหลายเส้น · ลากนิ้วเพื่อเลื่อน',highlight:'ลากเพื่อไฮไลต์',eraser:'ลากผ่านเส้นเพื่อลบทั้งเส้น',
    select:'คลิกเพื่อเลือก · ดับเบิลคลิกข้อความเพื่อแก้ทันที',
    text:'คลิกข้อความเดิมเพื่อแก้ · คลิกพื้นที่ว่างเพื่อสร้างใหม่',
    hand:'ลากเพื่อเลื่อน · สองนิ้วเพื่อซูมเมื่อปิดกันฝ่ามือ'})[tool]);draw();
@@ -807,7 +809,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  inputStrip.append($('.paper-input-switch'),$('.paper-palm-guard'),$('.paper-geometry-check'));
  root.querySelector('.paper-toolbar').after(inputStrip,contextWrap);
  let activePanel=tool;
- let bucketColor='#7aa7ff',bucketOpacity=1,bucketClear=false;
+ let bucketColor='#7aa7ff',bucketOpacity=1,bucketClear=false,bucketRequest=0;
  const settingsRow=(name,label)=>{const node=document.createElement('div');node.className='paper-context-section paper-context-'+name;node.hidden=true;node.setAttribute('aria-label',label);contextBar.append(node);return node;};
  const inkOptions=settingsRow('ink','สีและความหนาเส้น');
  const shapeOptions=settingsRow('shape','การเลือกและปรับรูปทรง');
@@ -948,7 +950,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
   if(!selectOptions.hidden){
    const objects=page().objects,chosen=objects.filter(o=>selected.has(o.id));
    const key=JSON.stringify(objects.map(o=>[o.id,o.text?.slice(0,24)]));
-   if(key!==stackKey){stackKey=key;stack.replaceChildren(new Option('เลเยอร์ · หน้าสุดก่อน',''),...objects.slice().reverse().map((o,i)=>new Option((objects.length-i)+' · '+({shape:'รูปทรง',text:o.text?.slice(0,24)||'ข้อความ',image:'รูปภาพ',stroke:'ลายมือ',table:'ตาราง'}[o.type]),o.id)));}
+   if(key!==stackKey){stackKey=key;stack.replaceChildren(new Option('เลเยอร์ · หน้าสุดก่อน',''),...objects.slice().reverse().map((o,i)=>new Option((objects.length-i)+' · '+({shape:'รูปทรง',text:o.text?.slice(0,24)||'ข้อความ',image:'รูปภาพ',stroke:'ลายมือ',table:'ตาราง',region:'พื้นที่เติมสี'}[o.type]),o.id)));}
    stack.value=chosen.length===1?chosen[0].id:'';
   }
   rulerOptions.hidden=activePanel!=='ruler'||!ruler.active;
@@ -1819,7 +1821,7 @@ bind(rich,'keyup',()=>{
   trackCanvasCursor(event);const at=point(event);
   contextAnchor={x:Math.max(0,Math.min(canvasWidth(),at.x)),y:Math.max(0,Math.min(canvasLimit(),at.y))};
   const target=[...page().objects].reverse().find(o=>
-   o.type==='stroke'?(strokeHit(o,at,8/scale)||!!o.fill&&fillContains(o,at)):
+   o.type==='region'?regionContains(o,at):o.type==='stroke'?(strokeHit(o,at,8/scale)||!!o.fill&&fillContains(o,at)):
    o.type==='shape'?shapeContains(o,at,8/scale):contains(at,o,3/scale));
   // A right-click on an existing object should select that exact object,
   // including when the pen or highlighter was the previous tool.
@@ -1902,7 +1904,8 @@ bind(rich,'keyup',()=>{
   // Navigation touches remain independent of a Pencil object drag.
   if(e.pointerType==='pen'&&gesture?.fingerObject){e.preventDefault();return;}
   if(e.pointerType==='pen'&&finger){finger=false;syncInputControls();}
-  if(e.pointerType==='touch'&&(!finger||unsaved||gesture?.kind==='move'&&[...pointers.values()].some(p=>p.pointerType==='pen'))&&(tool!=='text'||gesture?.kind==='move')){
+  const bucketTap=e.pointerType==='touch'&&tool==='bucket'&&!gesture&&!pointers.size&&!navigationTouches.size&&!unsaved&&(!palmGuard||Math.min(e.width||0,e.height||0)<=90);
+  if(e.pointerType==='touch'&&!bucketTap&&(!finger||unsaved||gesture?.kind==='move'&&[...pointers.values()].some(p=>p.pointerType==='pen'))&&(tool!=='text'||gesture?.kind==='move')){
    e.preventDefault();
    // Large contacts are likely a resting palm; small contacts can navigate.
    if(palmGuard&&Math.min(e.width||0,e.height||0)>90)return;
@@ -1946,7 +1949,7 @@ bind(rich,'keyup',()=>{
    if(item&&!(tool==='select'&&item.groupId)){e.preventDefault();try{tableUI.open(item,Number(cell.dataset.tableRow),Number(cell.dataset.tableCol));}catch(err){say(err.message,true);}return;}
   }
   const guardedTextTap=e.pointerType==='touch'&&palmGuard&&tool==='text'&&e.isPrimary!==false&&!multiSelect&&page().objects.some(o=>o.type==='text'&&contains(point(e),o,2));
-  if(e.pointerType==='touch'&&((palmGuard&&!guardedTextTap&&!(['select','hand'].includes(tool)&&e.isPrimary!==false))||[...pointers.values()].some(p=>p.pointerType==='pen'))){if(e.cancelable)e.preventDefault();return;}
+  if(e.pointerType==='touch'&&((palmGuard&&!guardedTextTap&&!(['select','hand','bucket'].includes(tool)&&e.isPrimary!==false))||[...pointers.values()].some(p=>p.pointerType==='pen'))){if(e.cancelable)e.preventDefault();return;}
   if(e.target.closest('[data-word-link],[data-word-file]')&&['text','select','hand'].includes(tool)&&!multiSelect&&!e.shiftKey)return;
   wordSelection=null;
   if(e.pointerType==='mouse'&&e.button!==0)return;
@@ -1968,10 +1971,10 @@ bind(rich,'keyup',()=>{
   if(unsaved){say(draftReason,true);return;}
   if((!['pen','highlight','straighten','select'].includes(tool)||tool==='select'&&ink.entries.length)&&!flushInk())return;
   try{writable();}catch(err){say(err.message,true);return;}
-  if(tool==='bucket'){gesture={kind:'bucket',start:p};return;}
+  if(tool==='bucket'){gesture={kind:'bucket',start:p,px:e.clientX,py:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};return;}
   if((tool==='select'||tool==='text')&&(e.shiftKey||multiSelect)){
    tool='select';
-   const hit=[...page().objects].reverse().find(o=>o.type==='stroke'?(strokeHit(o,p,8)||!!o.fill&&fillContains(o,p)):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
+   const hit=[...page().objects].reverse().find(o=>o.type==='region'?regionContains(o,p):o.type==='stroke'?(strokeHit(o,p,8)||!!o.fill&&fillContains(o,p)):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
    if(hit){
     const alreadySelected=selected.has(hit.id);
     selected=selectIds([...selected,hit.id]);
@@ -1992,7 +1995,7 @@ bind(rich,'keyup',()=>{
   }
   if(['text','select'].includes(tool)){
    const edge=e.target.closest('[data-edge]')?.dataset.edge;
-   const hit=edge?page().objects.find(o=>selected.has(o.id)&&(o.type==='image'||o.type==='shape')):[...page().objects].reverse().find(o=>o.type==='stroke'?(strokeHit(o,p,8)||!!o.fill&&fillContains(o,p)):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
+   const hit=edge?page().objects.find(o=>selected.has(o.id)&&(o.type==='image'||o.type==='shape')):[...page().objects].reverse().find(o=>o.type==='region'?regionContains(o,p):o.type==='stroke'?(strokeHit(o,p,8)||!!o.fill&&fillContains(o,p)):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
    if(hit?.type==='shape'&&edge){selected=new Set([hit.id]);gesture={kind:'shape-resize',edge,shape:hit,start:p,before:page().objects.slice()};draw();return;}
    if(hit?.type==='image'&&!(tool==='select'&&hit.groupId)&&(edge||tool==='text'||selected.size<=1||!selected.has(hit.id))){
     selected=new Set([hit.id]);gesture={kind:edge?'image-resize':'move',edge,image:hit,start:p,before:page().objects.slice()};if(!edge)dragPointer={pointerId:e.pointerId,pointerType:e.pointerType,clientX:e.clientX,clientY:e.clientY,preventDefault(){}};draw();return;
@@ -2009,7 +2012,7 @@ bind(rich,'keyup',()=>{
   if(tool==='select'){
    const box=bounds(page().objects.filter(o=>selected.has(o.id)));
    if(box&&contains(p,{x:box.x+box.w-15,y:box.y+box.h-15,w:30,h:30})){gesture={kind:'resize',start:p,before:page().objects.slice(),box};return;}
-   const hit=[...page().objects].reverse().find(o=>o.type==='stroke'?(strokeHit(o,p,8)||!!o.fill&&fillContains(o,p)):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
+   const hit=[...page().objects].reverse().find(o=>o.type==='region'?regionContains(o,p):o.type==='stroke'?(strokeHit(o,p,8)||!!o.fill&&fillContains(o,p)):(o.type==='shape'?shapeContains(o,p,8):contains(p,o,0)));
    if(hit){if(!selected.has(hit.id))selected=selectIds([hit.id]);gesture={kind:'move',start:p,before:page().objects.slice()};dragPointer={pointerId:e.pointerId,pointerType:e.pointerType,clientX:e.clientX,clientY:e.clientY,preventDefault(){}};}
    else if(box&&selectionGroupState(page().objects,selected).single&&contains(p,box)){gesture={kind:'move',start:p,before:page().objects.slice()};dragPointer={pointerId:e.pointerId,pointerType:e.pointerType,clientX:e.clientX,clientY:e.clientY,preventDefault(){}};}
    else{selected.clear();gesture={kind:'lasso',points:[p]};}draw();return;
@@ -2049,6 +2052,7 @@ bind(rich,'keyup',()=>{
    gesture.preview=gesture.before.map(item=>item.id===o.id?{...o,x,y,w,h}:item);scheduleDraw();return;
   }
   if(gesture.kind==='pinch'&&pointers.size>=2){const [a,b]=[...pointers.values()],r=viewport.getBoundingClientRect(),cx=(a.x+b.x)/2,cy=(a.y+b.y)/2;zoomAt(gesture.zoom*Math.hypot(a.x-b.x,a.y-b.y)/Math.max(10,gesture.distance),cx-r.left,cy-r.top);viewport.scrollLeft-=cx-gesture.cx;viewport.scrollTop-=cy-gesture.cy;gesture.cx=cx;gesture.cy=cy;return;}
+  if(gesture.kind==='bucket'&&e.pointerType==='touch'&&Math.hypot(e.clientX-gesture.px,e.clientY-gesture.py)>8)gesture.kind='pan';
   if(gesture.kind==='pan'){viewport.scrollLeft=gesture.left-(e.clientX-gesture.px);viewport.scrollTop=gesture.top-(e.clientY-gesture.py);return;}
   const p=point(e);
   if(gesture.kind==='ruler-move'){
@@ -2106,6 +2110,25 @@ bind(rich,'keyup',()=>{
   }
   scheduleDraw();
  }
+ async function fillAt(at){
+  const request=++bucketRequest,source=page(),color=bucketColor,opacity=bucketOpacity,clear=bucketClear;
+  const existing=[...source.objects].reverse().find(o=>regionContains(o,at)||o.fill&&fillContains(o,at));
+  if(clear){
+   if(!existing){say('ไม่มีสีพื้นตรงที่แตะ');return;}
+   if(change(p=>{if(existing.type==='region')p.objects=p.objects.filter(o=>o.id!==existing.id);else setBucketFill(p.objects.find(o=>o.id===existing.id),null);}))say('ล้างสีพื้นแล้ว · ย้อนกลับได้');return;
+  }
+  say('กำลังตรวจขอบเขตพื้นที่…');
+  try{
+   const region=await computeRegion(source.objects,at);
+   if(closed||request!==bucketRequest||page()!==source||pendingEdits()||gesture||editing||tool!=='bucket')return;
+   if(!region){say('ยังไม่พบพื้นที่ปิด · ลองเชื่อมช่องว่างหรือแตะด้านในอีกครั้ง',true);return;}
+   const same=[...source.objects].reverse().find(o=>o.type==='region'&&o.x===region.x&&o.y===region.y&&o.w===region.w&&o.h===region.h&&samePaperValue(o.contours,region.contours));
+   if(change(p=>{
+    if(same){const o=p.objects.find(o=>o.id===same.id);o.color=color;o.opacity=opacity;}
+    else p.objects.push({id:uid(),type:'region',...region,color,opacity});
+   }))say('เติมสีพื้นที่ปิดแล้ว · ย้อนกลับได้');
+  }catch(err){if(!closed&&request===bucketRequest)say(err.message||'เติมสีไม่สำเร็จ',true);}
+ }
  function sweepErase(g,p){g.preview=g.preview.filter(o=>!eraserTargetHit(o,g.last,p,g.eraseMode,10/scale));g.last=p;}
  function pointerUp(e){
   activity();
@@ -2120,9 +2143,7 @@ bind(rich,'keyup',()=>{
   gesture=null;
   if(g?.kind==='bucket'){
    if(e.type==='pointerup'&&Math.hypot(point(e).x-g.start.x,point(e).y-g.start.y)<12/scale){
-    const hit=bucketTarget(page().objects,point(e));
-    if(!hit){say('เติมสีไม่ได้ · แตะด้านในรูปที่วาดปิดด้วยเส้นเดียวหรือรูปทรง',true);return;}
-    if(change(p=>setBucketFill(p.objects.find(o=>o.id===hit.id),bucketClear?null:bucketColor,bucketOpacity)))say(bucketClear?'ล้างสีพื้นแล้ว · ย้อนกลับได้':'เติมสีแล้ว · ย้อนกลับได้');
+    fillAt(point(e));
    }return;
   }
   if(g?.multiTap&&!g.moved&&g.alreadySelected&&e.type==='pointerup')for(const member of selectIds([g.multiTap]))selected.delete(member);

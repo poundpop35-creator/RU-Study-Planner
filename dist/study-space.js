@@ -1,13 +1,13 @@
 import {snapshotDigest,receiptStore} from './sync-receipt.js?v=20261129-clear-sync';
-import {samePaperValue} from './paper-core.js?v=20261130-bucket';
-import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261130-bucket';
-import {protectsNote} from './course-notebook.js?v=20261130-bucket';
+import {samePaperValue} from './paper-core.js?v=20261130-region';
+import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261130-region';
+import {protectsNote} from './course-notebook.js?v=20261130-region';
 import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261129-local-first';
 import {accountClient,lookupAccount,sessionKey} from './notebook-account.js';
 import {createPersonalClient,personalKey} from './personal-client.js?v=20261124-documents20';
 import {supabaseConfig as config} from './supabase-config.js?v=20261027c';
 import {freshState,validateState} from './core.js?v=balanced-friday-replays-20261120';
-import {freshNotebook,validateEnvelope,validateNotebook,referencedImages} from './notebook-core.js?v=20261130-bucket';
+import {freshNotebook,validateEnvelope,validateNotebook,referencedImages} from './notebook-core.js?v=20261130-region';
 import {getImage,putImage,newImageId} from './image-store.js?v=20261027c';
 import {attachmentPath,storedDocuments,documentFromBackup,validateFiles} from './note-files.js?v=20261124-documents20';
 export const workspaceKey=id=>'ru-study-workspace.v1:'+id;
