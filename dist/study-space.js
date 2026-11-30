@@ -18,14 +18,16 @@ export function assertCapacity(payload){if(new TextEncoder().encode(JSON.stringi
 const clone=value=>JSON.parse(JSON.stringify(value));
 const message=err=>err?.code==='40001'?'มีข้อมูลใหม่จากอีกเครื่อง กรุณาเลือกฉบับในหน้าข้อมูลและการซิงก์':err?.message||'เชื่อมต่อ Supabase ไม่ได้ กรุณาลองอีกครั้ง';
 // Supabase is authoritative. Device storage is only a recovery queue/cache.
-export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()=>{},onStatus=()=>{},clientFactory,settingsFetcher=fetch,imageStore={get:getImage,put:putImage}}){
+export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()=>{},onStatus=()=>{},clientFactory,settingsFetcher=fetch,imageStore={get:getImage,put:putImage},checkpointStore}){
  let membership={},migrationWarning='';
  let scope='guest',user=null,client=null,revision=0,dirty=false,conflict=false,timer,poll,busy=false,epoch=0,edit=0,locked=false,initialized=false,hydrated=false,disposed=false;
  let status='กำลังเชื่อมต่อพื้นที่เรียน…',phase='loading',lastSync='',providers={},cacheWarning='',payload=empty(),subscription;
  const uploaded=new Set(),removeListeners=[],work=createWorkspaceWorker();let autoSyncGuard=null;
  const canAutoSync=()=>!autoSyncGuard||autoSyncGuard();
  const PAPER_CLOUD_IDLE=300000;
- const statusListeners=new Set();let receipt=null;
+ const statusListeners=new Set();let receipt=null,cacheSerial=0,cacheSavedAt=0,localCheckpointPending=false,useIndexedCache=false;
+ const checkpointKey=()=>workspaceKey(scope)+':checkpoint';
+ const localCheckpoint=checkpointStore||{write:(key,value)=>work.journal(key,value),read:async key=>(await work.readJournal([key])).find(x=>x.key===key)?.value};
  const receiptCache=()=>receiptStore(storage,workspaceKey(scope)+':submitted');
  function clearAttempt(){pendingAttempt=null;receipt=null;receiptCache().clear();}
  let pendingAttempt=null,lastNotebookJSON=JSON.stringify(payload.notebook);
@@ -35,15 +37,33 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  function notify(){const info=api.info();onStatus(info);for(const fn of statusListeners){try{fn(info);}catch{}}}
  function setStatus(text,state){if(status===text&&phase===state)return;status=text;phase=state;notify();}
  function cacheBackup(suffix,value){try{storage.setItem(workspaceKey(scope)+':'+suffix+':'+Date.now(),JSON.stringify(value));return true;}catch{return false;}}
- function restore(){
+ async function restore(){
   payload=empty();revision=0;dirty=false;lastSync='';locked=false;cacheWarning='';pendingAttempt=null;receipt=receiptCache().read();
-  try{const raw=storage.getItem(workspaceKey(scope));if(!raw){rememberNotebook();return;}const v=JSON.parse(raw);payload=validateEnvelope(v.payload,validateState);revision=Number.isSafeInteger(v.revision)&&v.revision>=0?v.revision:0;dirty=v.dirty===true;lastSync=v.lastSync||'';}
-  catch{cacheWarning='อ่านสำเนาในเครื่องไม่ได้ กำลังใช้ข้อมูลจาก Supabase';}
+  cacheSavedAt=0;useIndexedCache=false;localCheckpointPending=false;cacheSerial++;
+  const ticket=epoch,key=checkpointKey();let local=null,backup=null;
+  const decode=v=>{if(!v)return null;const x=typeof v==='string'?JSON.parse(v):v;return {...x,payload:validateEnvelope(x.payload,validateState)};};
+  try{local=decode(storage.getItem(workspaceKey(scope)));}catch{cacheWarning='อ่านสำเนาในเครื่องไม่ได้';}
+  try{backup=decode(await localCheckpoint.read(key));}catch{}
+  if(ticket!==epoch||disposed)return;
+  const useBackup=backup&&(!local||Number(backup.savedAt||0)>Number(local.savedAt||0));
+  const v=useBackup?backup:local;
+  if(v){payload=v.payload;revision=Number.isSafeInteger(v.revision)&&v.revision>=0?v.revision:0;dirty=v.dirty===true;lastSync=v.lastSync||'';cacheSavedAt=Number(v.savedAt)||0;useIndexedCache=!!useBackup;cacheWarning='';}
   rememberNotebook();
  }
  function persist(){
-  try{storage.setItem(workspaceKey(scope),JSON.stringify({payload,revision,dirty,lastSync}));cacheWarning='';return true;}
-  catch{cacheWarning='เก็บสำเนาชั่วคราวในเครื่องไม่ได้ อย่าปิดหน้านี้จนกว่าจะบันทึกใน Supabase สำเร็จ';return false;}
+  const savedAt=cacheSavedAt=Math.max(Date.now(),cacheSavedAt+1),record={payload:{...payload},revision,dirty,lastSync,savedAt},serial=++cacheSerial,ticket=epoch,key=checkpointKey();
+  if(!useIndexedCache)try{storage.setItem(workspaceKey(scope),JSON.stringify(record));cacheWarning='';localCheckpointPending=false;return true;}catch{useIndexedCache=true;}
+  // IndexedDB can hold the recovery copy when the synchronous browser quota
+  // is full. Do not report durable until its transaction has committed.
+  localCheckpointPending=true;cacheWarning='กำลังเก็บสำรองใน IndexedDB';
+  Promise.resolve().then(()=>localCheckpoint.write(key,record)).then(()=>{
+   if(ticket!==epoch||disposed||serial!==cacheSerial)return;
+   localCheckpointPending=false;cacheWarning='';notify();
+  },()=>{
+   if(ticket!==epoch||disposed||serial!==cacheSerial)return;
+   localCheckpointPending=false;cacheWarning='เก็บสำเนาในเครื่องไม่สำเร็จ กรุณาซิงก์หรือสำรองก่อนปิด';notify();
+  });
+  return false;
  }
  function requireAccount(){if(!user)throw Error('กำลังเชื่อมต่อพื้นที่บันทึกใน Supabase กรุณาลองอีกครั้ง');if(!hydrated||locked)throw Error('ยังโหลดข้อมูลบัญชีจาก Supabase ไม่สำเร็จ กรุณาลองเชื่อมต่ออีกครั้ง');}
  function schedule(delay=autoSyncGuard?PAPER_CLOUD_IDLE:3000){clearTimeout(timer);timer=setTimeout(automaticSync,delay);timer?.unref?.();}
@@ -126,7 +146,8 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   if(disposed)return;
   if((next?.id||'guest')===scope){user=next;if(user)await sync();else setStatus('เข้าสู่ระบบเพื่อเปิดข้อมูลจาก Supabase','auth');return;}
   clearTimeout(timer);epoch++;edit=0;pendingAttempt=null;receipt=null;user=next;scope=user?.id||'guest';conflict=false;hydrated=false;uploaded.clear();
-  if(user)restore();else{payload=empty();revision=0;dirty=false;lastSync='';locked=false;rememberNotebook();}
+  if(user)await restore();else{payload=empty();revision=0;dirty=false;lastSync='';locked=false;cacheWarning='';localCheckpointPending=false;rememberNotebook();}
+  if(disposed||user!==next)return;
   setStatus(user?'กำลังโหลดข้อมูลบัญชีจาก Supabase…':'เข้าสู่ระบบเพื่อเปิดข้อมูลจาก Supabase',user?'loading':'auth');onProgress(payload.progress);onChange();
   if(user)await sync();
  }
@@ -158,10 +179,10 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  }
  const api={
   dispose(){work.dispose();statusListeners.clear();disposed=true;clearTimeout(timer);clearInterval(poll);epoch++;subscription?.unsubscribe();removeListeners.forEach(fn=>fn());},
-  info:()=>({scope,user,shared:!!client?.shared,accountEmail:membership.email,linked:!!membership.key,status,phase,lastSync,dirty,busy,conflict,locked,personal:!!client?.personal,providers,ready:!!client,initialized,hydrated,canEdit:!!user&&hydrated&&!locked,recoveryCacheWarning:cacheWarning,cacheWarning:migrationWarning||(client?.access?.().remembered===false?'เครื่องนี้จำลิงก์ส่วนตัวไม่ได้ กรุณาคัดลอกลิงก์ในเมนูข้อมูลไว้ก่อนปิดแอป':cacheWarning)}),
+  info:()=>({scope,user,shared:!!client?.shared,accountEmail:membership.email,linked:!!membership.key,status,phase,lastSync,dirty,busy,conflict,locked,personal:!!client?.personal,providers,ready:!!client,initialized,hydrated,canEdit:!!user&&hydrated&&!locked,localCheckpointPending,recoveryCacheWarning:cacheWarning,cacheWarning:migrationWarning||(client?.access?.().remembered===false?'เครื่องนี้จำลิงก์ส่วนตัวไม่ได้ กรุณาคัดลอกลิงก์ในเมนูข้อมูลไว้ก่อนปิดแอป':cacheWarning)}),
   access:()=>client?.access?.()||null,
   subscribeStatus(fn){statusListeners.add(fn);return ()=>statusListeners.delete(fn);},
-  retryLocalCache(){if(cacheWarning)persist();return !cacheWarning;},
+  retryLocalCache(){if(cacheWarning&&!localCheckpointPending)persist();return !cacheWarning;},
   mirrorJournal(key,value){work.journal(key,value).catch(()=>{});},
   readJournal(prefixes){return work.readJournal(prefixes);},
   setAutoSyncGuard(fn){autoSyncGuard=fn;if(dirty)schedule();return ()=>{if(autoSyncGuard===fn){autoSyncGuard=null;if(dirty)schedule();}};},
