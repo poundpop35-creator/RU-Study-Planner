@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261130-recovery'); }
+try { await import('./app.js?v=20261130-recovery-file'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
