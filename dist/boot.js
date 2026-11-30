@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261130-placement'); }
+try { await import('./app.js?v=20261130-bucket'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();

@@ -1,5 +1,5 @@
 import {snapshotDigest} from './sync-receipt.js?v=20261129-clear-sync';
-import {validateEnvelope,referencedImages} from './notebook-core.js?v=20261124-tips';
+import {validateEnvelope,referencedImages} from './notebook-core.js?v=20261130-bucket';
 import {validateState} from './core.js?v=balanced-friday-replays-20261120';
 let dbPromise;
 function db(){return dbPromise??=new Promise((resolve,reject)=>{const r=indexedDB.open('ru-study-local-work',1);r.onupgradeneeded=()=>r.result.createObjectStore('journal');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}

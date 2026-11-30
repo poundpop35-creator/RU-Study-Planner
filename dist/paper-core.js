@@ -1,6 +1,6 @@
 import {validateLinks} from './word-links.js';
 import {validateMarks} from './paper-rich-text.js?v=20261121-paper-format';
-import {shapes,lineStyles} from './paper-shapes.js?v=20261123-shapes-eraser-v4';
+import {shapes,lineStyles} from './paper-shapes.js?v=20261130-bucket';
 import {validateTableCells} from './paper-table.js?v=20261121-paper-format';
 import {validTip} from './paper-pen-tips.js?v=20261124-tips';
 export const PAGE_W=900,PAGE_H=1273;
@@ -65,10 +65,13 @@ export function validatePaper(value){
     if(o.tip!==undefined){if(!validTip(o.tip)||(o.tip==='chisel')!==(o.tool==='highlight'))throw Error('หัวปากกาไม่ถูกต้อง');out.tip=o.tip;}
     if(o.opacity!==undefined){if(!num(o.opacity,.05,1))throw Error('ความทึบปากกาไม่ถูกต้อง');out.opacity=o.opacity;}
     out.tool=o.tool;out.color=o.color;out.width=o.width;out.points=o.points.map(p=>{if(!Array.isArray(p)||p.length!==3||!num(p[0],0,1)||!num(p[1],0,1)||!num(p[2],0,1))throw Error('จุดปากกาไม่ถูกต้อง');return [...p];});
+    if(o.fill!==undefined){if(o.tool!=='pen'||!color(o.fill))throw Error('สีพื้นเส้นวาดไม่ถูกต้อง');out.fill=o.fill;}
+    if(o.fillOpacity!==undefined){if(!num(o.fillOpacity,0,1))throw Error('ความทึบสีพื้นไม่ถูกต้อง');out.fillOpacity=o.fillOpacity;}
    }else if(o.type==='shape'){
     if(!Object.hasOwn(shapes,o.kind)||!color(o.color)||!num(o.width,1,40))throw Error('รูปทรงไม่ถูกต้อง');
     Object.assign(out,{kind:o.kind,color:o.color,width:o.width,reverseX:o.reverseX===true,reverseY:o.reverseY===true});
     if(o.fill!==undefined){if(!color(o.fill))throw Error('สีพื้นรูปทรงไม่ถูกต้อง');out.fill=o.fill;}
+    if(o.fillOpacity!==undefined){if(!num(o.fillOpacity,0,1))throw Error('ความทึบสีพื้นไม่ถูกต้อง');out.fillOpacity=o.fillOpacity;}
     if(o.opacity!==undefined){if(!num(o.opacity,0,1))throw Error('ความทึบรูปทรงไม่ถูกต้อง');out.opacity=o.opacity;}
     if(o.kind==='triangle'&&o.inverted===true)out.inverted=true;
     if(o.angle!==undefined){if(!num(o.angle,0,359))throw Error('มุมหมุนรูปทรงไม่ถูกต้อง');out.angle=o.angle;}
