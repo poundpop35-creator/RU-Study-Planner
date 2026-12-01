@@ -1,3 +1,4 @@
+import {createExamAttempts,summarizeAttempt,renderAttemptHistory} from '../exam-attempts.js?v=20261201-retry';
 import {scrollQuestion,cancelQuestionScroll} from '../quiz-scroll.js?v=20261126-shared';
 import {accepts,answerKey,parsedAnswer,scoreSet} from './score.js?v=20261123-multikey';
 
@@ -9,7 +10,7 @@ const currentList=()=>groups.get(el('sets').value)||[];
 const setTitle=()=>setNames[el('sets').value]||el('sets').selectedOptions[0]?.textContent||'ชุดปัจจุบัน';
 const percent=(value,total)=>total?Math.round(value/total*100):0;
 
-function getAnswer(q){
+function getLegacyAnswer(q){
  const key=answerKey(course,q.id);
  if(answers.has(key))return answers.get(key);
  let parsed=null;
@@ -18,12 +19,14 @@ function getAnswer(q){
  if(parsed!==null)answers.set(key,parsed);
  return parsed;
 }
-function setAnswer(q,value){
- const key=answerKey(course,q.id);
- answers.set(key,value);
- try{localStorage.setItem(key,String(value));}
- catch{storageWarning=true;}
+const setKey=()=>el('sets').value;
+const legacy=set=>Object.fromEntries((groups.get(set)||[]).flatMap(q=>{const v=getLegacyAnswer(q);return v===null?[]:[[String(q.id),v]];}));
+const attempts=createExamAttempts({course,legacy,onChange:set=>{if(bank&&set===setKey()){if(!el('results').hidden)showResults(false);else showQuestion();}},onStatus:(set,t)=>{if(set===setKey())el('attempt-status').textContent=t;}});
+function getAnswer(q){
+ const data=attempts.state(setKey()).answers,k=String(q.id);return Object.hasOwn(data,k)?data[k]:null;
 }
+function summary(){return summarizeAttempt(currentList(),attempts.state(setKey()).answers,{correct:accepts});}
+function loadAttempt(){void attempts.load(setKey()).catch(()=>{});}
 function tally(){return scoreSet(currentList(),getAnswer);}
 function updateOverview(){
  const result=tally();
@@ -35,7 +38,8 @@ function updateOverview(){
  el('progress-label').textContent=percent(result.answered,result.total)+'%';
  el('status').textContent=storageWarning
   ?'มีปัญหาการบันทึกบนเครื่องนี้ · คำตอบยังอยู่ระหว่างที่เปิดหน้านี้ แต่ควรตรวจพื้นที่เก็บข้อมูลของ Safari'
-  :bank.items.length+' ข้อจากคลัง · ทำทีละชุด · คำตอบเก็บในเบราว์เซอร์เครื่องนี้';
+  :bank.items.length+' ข้อจากคลัง · ทำทีละชุด · รอบใหม่และประวัติซิงก์ Cloud';
+ renderAttemptHistory(el('attempt-history'),attempts.state(setKey()).history,summary());
 }
 function reveal(q,choice,buttons){
  const graded=Number.isInteger(q.a)&&q.a>=0&&q.a<q.o.length;
@@ -85,11 +89,13 @@ function showQuestion(){
   const badge=document.createElement('span');
   badge.textContent=String(i+1);
   button.append(badge,document.createTextNode(String(option)));
-  button.onclick=()=>{
-   if(getAnswer(q)!==null)return;
-   setAnswer(q,i);
-   reveal(q,i,buttons);
-   updateOverview();
+  button.onclick=async()=>{
+   if(getAnswer(q)!==null||attempts.busy(setKey()))return;
+   const set=setKey();
+   if(!attempts.ready(set)){el('attempt-status').textContent='ยังโหลดข้อมูล Cloud ไม่เสร็จ กรุณาลองอีกครั้ง';loadAttempt();return;}
+   buttons.forEach(b=>b.disabled=true);
+   try{await attempts.answer(set,String(q.id),i);}
+   catch(err){if(set===setKey()){showQuestion();el('attempt-status').textContent=err.message;}}
   };
   return button;
  });
@@ -120,7 +126,7 @@ function displayReview(items){
   list.append(button);
  }
 }
-function showResults(){
+function showResults(scroll=true){
  cancelQuestionScroll();
  const list=currentList(),data=tally();
  el('exercise').hidden=true;
@@ -140,18 +146,13 @@ function showResults(){
  el('review-heading').textContent=missed.length?'ข้อที่ตอบผิดหรือยังไม่ได้ทำ · '+missed.length+' ข้อ':'ตอบถูกครบทุกข้อ 🎉';
  displayReview(missed);
  updateOverview();
- el('results').scrollIntoView({block:'start',behavior:'smooth'});
+ if(scroll)el('results').scrollIntoView({block:'start',behavior:'smooth'});
 }
-function resetCurrentSet(){
- const list=currentList();
- if(!confirm('ลบคำตอบที่บันทึกไว้สำหรับ '+setTitle()+' ทั้ง '+list.length+' ข้อ แล้วเริ่มทำใหม่ใช่ไหม?'))return;
- for(const q of list){
-  const key=answerKey(course,q.id);
-  answers.delete(key);
-  try{localStorage.removeItem(key);}catch{storageWarning=true;}
- }
- index=0;
- goToQuestion();
+async function resetCurrentSet(){
+ const set=setKey();
+ if(!attempts.ready(set)){el('attempt-status').textContent='ยังโหลดข้อมูล Cloud ไม่เสร็จ กรุณาลองอีกครั้ง';loadAttempt();return;}
+ if(!confirm('เก็บคะแนนรอบนี้แล้วเริ่ม '+setTitle()+' ใหม่? ชุดอื่นไม่เปลี่ยน'))return;
+ try{await attempts.reset(set,summary());if(set===setKey()){index=0;goToQuestion();}}catch(err){el('attempt-status').textContent=err.message;}
 }
 async function openBank(){
  if(course!=='PALAD'&&!/^POL(?:1101|2104|2106|2107|2200|2301|2303)$/.test(course))
@@ -187,7 +188,7 @@ async function openBank(){
   new Option(String(setNames[key]||key)+' · '+list.length+' ข้อ',key)));
  const requestedSet=new URL(location.href).searchParams.get('set');
  if(groups.has(requestedSet))el('sets').value=requestedSet;
- el('sets').onchange=()=>{index=0;goToQuestion();};
+ el('sets').onchange=()=>{index=0;goToQuestion();loadAttempt();};
  el('number').onchange=()=>{
   const n=Math.trunc(Number(el('number').value));
   index=Number.isFinite(n)?Math.min(currentList().length,Math.max(1,n))-1:0;
@@ -203,9 +204,10 @@ async function openBank(){
   index=wrong>=0?wrong:pending>=0?pending:0;
   goToQuestion();
  };
- el('reset-set').onclick=resetCurrentSet;
+ el('reset-set').onclick=resetCurrentSet;el('reset-set-inline').onclick=resetCurrentSet;
  el('lab').hidden=false;
- showQuestion();
+ showQuestion();loadAttempt();
+ window.addEventListener('focus',loadAttempt);window.addEventListener('online',loadAttempt);setInterval(()=>{if(!document.hidden)loadAttempt();},7000);
 }
 openBank().catch(error=>{
  el('status').classList.add('is-error');
