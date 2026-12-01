@@ -14,8 +14,8 @@ export function createExamAttempts({course,request,legacy=()=>({}),onChange=()=>
   const response=await fetch(url,{method:body?'POST':'GET',headers:{apikey:cfg.publishableKey,'x-study-key':sharedKey,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(20000)});
   const value=await response.json();if(!response.ok){const err=Error(value.error||'เชื่อมต่อประวัติข้อสอบไม่สำเร็จ');err.code=value.code;throw err;}return value;
  });
- const state=set=>rows.get(set)?.state||{answers:legacy(set),history:[]};
- const ready=set=>rows.has(set);
+ const state=set=>rows.get(String(set))?.state||{answers:legacy(String(set)),history:[]};
+ const ready=set=>rows.has(String(set));
  async function load(set){set=String(set);if(pending.has(set))return;pending.add(set);
   try{const row=await call(set);const changed=!rows.has(set)||JSON.stringify(rows.get(set))!==JSON.stringify(row);rows.set(set,row);if(changed)onChange(set);onStatus(set,'ซิงก์ประวัติข้อสอบแล้ว');}
   catch(err){onStatus(set,err.message||'โหลดประวัติไม่สำเร็จ');throw err;}finally{pending.delete(set);}
@@ -30,7 +30,7 @@ export function createExamAttempts({course,request,legacy=()=>({}),onChange=()=>
 }
 export function renderAttemptHistory(root,history,current){
  if(!root)return;root.replaceChildren();
- const complete=history.filter(h=>h.complete),scores=complete.map(h=>h.percent),summary=document.createElement('p');
+ const complete=[...history.filter(h=>h.complete),...(current?.complete?[current]:[])],scores=complete.map(h=>h.percent),summary=document.createElement('p');
  summary.textContent='รอบที่ '+(history.length+1)+' · รอบก่อน '+history.length+' ครั้ง · คะแนนล่าสุด '+(complete.length?complete.at(-1).percent+'%':'—')+' · สูงสุด '+(scores.length?Math.max(...scores)+'%':'—');
  root.append(summary);
  if(current?.complete){const p=document.createElement('p');p.textContent='รอบปัจจุบัน '+current.correct+'/'+current.gradable+' ('+current.percent+'%)';root.append(p);}
