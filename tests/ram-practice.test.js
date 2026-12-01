@@ -61,10 +61,10 @@ test('standalone practice uses the RU design system, shows progress and final-sc
  for(const id of ['progress','stat-answered','stat-correct','stat-wrong','stat-pending','results','final-percent','final-score','final-wrong','final-pending','review-list','reset-set'])
   assert.match(html,new RegExp('id="'+id+'"'));
  assert.match(js,/showResults\(\)/);
- assert.match(js,/localStorage\.setItem\(key/);
- assert.match(js,/localStorage\.removeItem\(key/);
+ assert.match(js,/attempts\.answer\(set/);
+ assert.match(js,/attempts\.reset\(set/);
  assert.match(html,/กลับไปเลือกวิชา/);
- assert.match(html,/คำตอบบันทึกในเบราว์เซอร์เครื่องนี้/);
+ assert.match(html,/ประวัติเก็บในพื้นที่เรียนกลาง/);
 });
 
 test('standalone quiz explicit navigation renders then scrolls, unlike answering',async()=>{
@@ -74,7 +74,7 @@ test('standalone quiz explicit navigation renders then scrolls, unlike answering
  assert.match(js,/scrollQuestion\(card,stem,document\.querySelector\('\.ram-topbar'\)\)/);
  assert.match(js,/index\+\+;goToQuestion\(\)/);assert.match(js,/index--;goToQuestion\(\)/);
  assert.match(js,/el\('back-to-questions'\)\.onclick=goToQuestion/);
- assert.match(js,/setAnswer\(q,i\);\s*reveal\(q,i,buttons\);\s*updateOverview\(\);/);
+ assert.match(js,/await attempts\.answer\(set,String\(q\.id\),i\)/);
  assert.match(html,/id="question" tabindex="-1"/);
- assert.match(html,/practice\.js\?v=20261126-unified-scroll/);
+ assert.match(html,/practice\.js\?v=20261201-retry/);
 });

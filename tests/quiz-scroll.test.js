@@ -20,6 +20,8 @@ test('all live question routes use shared scroll and retain feedback position',(
  assert.match(reader,/scrollQuestion\(card,stem,topbar\)/);
  assert.match(app,/sessionReviewed\+\+;save\(\);flipped=false;render\(true\);scrollReviewCard\(\)/);
  assert.match(notebook,/nb-review-next'\)\{reviewIndex\+\+;revealed=false;render\(true\);const card/);
- assert.match(ram,/setAnswer\(q,i\);\s*reveal\(q,i,buttons\);\s*updateOverview\(\);/);
+ assert.match(ram,/await attempts\.answer\(set,String\(q\.id\),i\)/);
+ assert.match(ram,/onChange:set=>\{if\(bank&&set===setKey\(\)\)\{if\(!el\('results'\)\.hidden\)showResults\(false\);else showQuestion\(\);\}\}/);
+ assert.doesNotMatch(ram.match(/button\.onclick=async\(\)=>\{[\s\S]*?\n  \};/)?.[0]||'',/scrollToQuestion|goToQuestion/);
  assert.match(app,/action==='flip'\)\{flipped=!flipped;render\(true\);\}/);
 });

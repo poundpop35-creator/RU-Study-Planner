@@ -55,7 +55,7 @@
       <div class="ram-stat"><span>ยังไม่ตอบ</span><strong id="stat-pending">0</strong></div>
       <div class="ram-progress"><div class="ram-progress-title"><span>ความคืบหน้าของชุดนี้</span><b id="progress-label">0%</b></div><progress id="progress" max="100" value="0" aria-label="สัดส่วนข้อที่ตอบแล้ว"></progress></div>
      </section>
-     <div id="exercise" class="ram-grid">
+     <section class="panel"><h2>ประวัติการทำข้อสอบชุดนี้</h2><div id="attempt-history"></div><p id="attempt-status" role="status"></p></section><div id="exercise" class="ram-grid">
       <article class="panel ram-question-card" aria-labelledby="question">
        <div class="ram-question-top"><span id="count" class="ram-counter">ข้อ 1/1</span></div>
        <h2 id="question" tabindex="-1">กำลังเปิดคำถาม…</h2>
@@ -75,12 +75,12 @@
         <h2>ชุดข้อสอบ</h2>
         <label class="ram-field">เลือกชุด<select id="sets" aria-label="เลือกชุดข้อสอบ"></select></label>
         <label class="ram-field">ไปยังข้อที่<input id="number" type="number" min="1" inputmode="numeric" aria-label="ไปยังข้อที่"></label>
-        <button id="finish" class="button secondary ram-finish" type="button">ดูสรุปคะแนนชุดนี้</button>
+        <button id="finish" class="button secondary ram-finish" type="button">ดูสรุปคะแนนชุดนี้</button><button id="reset-set-inline" class="button again ram-finish" type="button">เริ่มทำข้อสอบชุดนี้ใหม่</button>
        </section>
        <section class="ram-help">
         <strong>💡 วิธีทำข้อสอบ</strong>
         <p>กดคำตอบเพื่อดูเฉลยทันที ย้อนกลับไปทบทวนข้อที่ทำแล้วได้ และดูสรุปคะแนนเมื่อทำครบชุด</p>
-        <small>คำตอบบันทึกในเบราว์เซอร์เครื่องนี้ ไม่ได้ซิงก์กับบัญชีหรือคะแนนของมหาวิทยาลัย</small>
+        <small>คำตอบรอบใหม่และประวัติเก็บในพื้นที่เรียนกลาง ไม่ใช่คะแนนของมหาวิทยาลัย</small>
        </section>
       </aside>
      </div>
@@ -118,6 +118,6 @@
    </nav>
   </div>
  </div>
- <script type="module" src="./practice.js?v=20261126-unified-scroll"></script>
+ <script type="module" src="./practice.js?v=20261201-retry"></script>
 </body>
 </html>
