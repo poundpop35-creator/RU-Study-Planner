@@ -22,15 +22,25 @@ export function createPersonalClient({storage,accountKey,location=globalThis.loc
   }catch(err){return {error:{message:err.name==='AbortError'?'เชื่อมต่อ Supabase หมดเวลา กรุณาลองอีกครั้ง':err.message}};}
   finally{clearTimeout(timer);}
  }
+ async function saveWorkspace(body){
+  const serialized=typeof body==='string'?body:JSON.stringify(body);
+  if(new TextEncoder().encode(serialized).byteLength<=3900000)return request('/workspace',{method:'POST',body:serialized,serialized:true,timeout:45000});
+  if(typeof CompressionStream!=='function')return {error:{message:'เบราว์เซอร์นี้ไม่รองรับการส่งสมุดขนาดใหญ่ กรุณาอัปเดตเบราว์เซอร์'}};
+  try{
+   const compressed=await new Response(new Blob([serialized]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+   if(compressed.size>4194304)return {error:{message:'ข้อมูลที่บีบอัดยังมีขนาดเกินขีดจำกัด กรุณาส่งออกสำรอง'}};
+   return request('/workspace',{method:'POST',body:compressed,type:'application/gzip',timeout:45000});
+  }catch(err){return {error:{message:err.message||'บีบอัดข้อมูลไม่สำเร็จ'}};}
+ }
  return {
   personal:true,access,
   auth:{
    onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}};},
    async getSession(){const r=await request('/open',{method:'POST'});if(r.error)return r;user={id:r.data.id};return {data:{session:{user}}};}
   },
-  from(){return {select:()=>({eq:()=>({maybeSingle:()=>request('/workspace')})})};},
-  rpc(_name,body){return request('/workspace',{method:'POST',body});},
-  rpcPrepared(body){return request('/workspace',{method:'POST',body,serialized:true});},
+  from(){return {select:()=>({eq:()=>({maybeSingle:()=>request('/workspace',{timeout:45000})})})};},
+  rpc(_name,body){return saveWorkspace(body);},
+  rpcPrepared(body){return saveWorkspace(body);},
   documents:{
    upload(path,body){return request('/document/'+path,{method:'POST',body,type:'application/octet-stream',timeout:120000});},
    download(path){return request('/document/'+path,{binary:true,timeout:120000});}

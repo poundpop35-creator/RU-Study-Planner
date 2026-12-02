@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261201-retry'); }
+try { await import('./app.js?v=20261202-notebook-save'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();

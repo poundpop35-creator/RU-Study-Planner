@@ -1,10 +1,10 @@
 import {snapshotDigest,receiptStore} from './sync-receipt.js?v=20261129-clear-sync';
 import {samePaperValue} from './paper-core.js?v=20261130-region';
-import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261130-region';
+import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261202-notebook-save';
 import {protectsNote} from './course-notebook.js?v=20261130-region';
-import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261130-region';
+import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261202-notebook-save';
 import {accountClient,lookupAccount,sessionKey} from './notebook-account.js';
-import {createPersonalClient,personalKey} from './personal-client.js?v=20261124-documents20';
+import {createPersonalClient,personalKey} from './personal-client.js?v=20261202-notebook-save';
 import {supabaseConfig as config} from './supabase-config.js?v=20261027c';
 import {freshState,validateState} from './core.js?v=balanced-friday-replays-20261120';
 import {freshNotebook,validateEnvelope,validateNotebook,referencedImages} from './notebook-core.js?v=20261130-region';
@@ -38,7 +38,7 @@ export const workspaceKey=id=>'ru-study-workspace.v1:'+id;
 const scriptLoads=new Map();
 export function loadScript(src){if(!scriptLoads.has(src))scriptLoads.set(src,new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>{scriptLoads.delete(src);reject(Error('โหลดเครื่องมือไม่สำเร็จ กรุณาลองอีกครั้ง'));};document.head.append(s);}));return scriptLoads.get(src);}
 const empty=()=>({version:1,progress:freshState(),notebook:freshNotebook()});
-export function assertCapacity(payload){if(new TextEncoder().encode(JSON.stringify(payload)).byteLength>3800000)throw Error('พื้นที่ข้อมูลใกล้เต็มแล้ว กรุณาส่งออกสำรองและลบโน้ตที่ไม่ใช้ก่อนเพิ่มงาน');}
+export function assertCapacity(payload){if(payload?.progress&&new TextEncoder().encode(JSON.stringify(payload.progress)).byteLength>3800000)throw Error('พื้นที่ข้อมูลความคืบหน้าเต็ม กรุณาส่งออกสำรองก่อนเพิ่มงาน');if(new TextEncoder().encode(JSON.stringify(payload)).byteLength>12000000)throw Error('พื้นที่ข้อมูลเต็ม: เกิน 12 MB กรุณาส่งออกสำรองก่อนเพิ่มงาน');}
 const clone=value=>JSON.parse(JSON.stringify(value));
 const message=err=>err?.code==='40001'?'มีข้อมูลใหม่จากอีกเครื่อง กรุณาเลือกฉบับในหน้าข้อมูลและการซิงก์':err?.message||'เชื่อมต่อ Supabase ไม่ได้ กรุณาลองอีกครั้ง';
 // Supabase is authoritative. Device storage is only a recovery queue/cache.
@@ -227,7 +227,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   saveNotebook(value){requireAccount();const next=validateNotebook(value);if(JSON.stringify(next)===lastNotebookJSON)return true;assertCapacity({...payload,notebook:next});payload.notebook=next;return changed();},
   sync,
   async flush(){
-   requireAccount();const ticket=epoch,deadline=Date.now()+30000;
+   requireAccount();const ticket=epoch,deadline=Date.now()+90000;
    do{
     while(busy){if(Date.now()>deadline)throw Error('การบันทึกใช้เวลานาน กรุณาตรวจการเชื่อมต่อ');await new Promise(resolve=>setTimeout(resolve,50));}
     if(ticket!==epoch||disposed)throw Error('พื้นที่เปลี่ยน กรุณาเปิดโน้ตใหม่');
@@ -291,7 +291,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
    }finally{resolving=false;}
   },
   async deleteNote(id){
-   requireAccount();const ticket=epoch,deadline=Date.now()+30000;
+   requireAccount();const ticket=epoch,deadline=Date.now()+90000;
    const flush=async()=>{
     do{
      while(busy){if(Date.now()>deadline)throw Error('ยังซิงก์ไม่เสร็จ กรุณาลองลบอีกครั้ง');await new Promise(resolve=>setTimeout(resolve,50));}
