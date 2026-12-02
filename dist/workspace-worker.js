@@ -17,7 +17,7 @@ self.onmessage=async({data:m})=>{
  try{let result;
   if(m.kind==='prepare'){
    const snapshot=validateEnvelope(m.payload,validateState),serialized=JSON.stringify(snapshot);
-   if(new TextEncoder().encode(serialized).byteLength>12000000)throw Error('ข้อมูลพื้นที่เรียนเกิน 12 MB กรุณาส่งออกสำรองก่อนเพิ่มงาน');
+   if(new TextEncoder().encode(serialized).byteLength>12000000)throw Error('พื้นที่ข้อมูลเต็ม: เกิน 12 MB กรุณาส่งออกสำรองก่อนเพิ่มงาน');
    result={body:'{"expected_revision":'+m.revision+',"new_payload":'+serialized+'}',images:[...referencedImages(snapshot.notebook)],hash:await snapshotDigest(snapshot).catch(()=>null)};
   }else if(m.kind==='journal')result=await journal(m.key,m.value);
   else if(m.kind==='readJournal')result=await readJournal(m.prefixes);
