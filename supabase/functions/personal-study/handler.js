@@ -10,7 +10,10 @@ const imagePattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{...cors,'Content-Type':'application/json'}});
 async function limitedBody(req,max){
  if(Number(req.headers.get('content-length'))>max)throw {status:413};
- const chunks=[];let size=0;const reader=req.body?.getReader();
+ return limitedStream(req.body,max);
+}
+async function limitedStream(stream,max){
+ const chunks=[];let size=0;const reader=stream?.getReader();
  if(reader)while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max){await reader.cancel();throw {status:413};}chunks.push(value);}
  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}return bytes;
 }
@@ -43,7 +46,7 @@ export function createHandler(admin){return async req=>{
    if(error)throw error;return json(data.payload?data:null);
   }
   if(route==='/workspace'&&req.method==='POST'){
-   let body;try{body=JSON.parse(new TextDecoder().decode(await limitedBody(req,4194304)));}catch(err){if(err.status)throw err;return json({error:'รูปแบบข้อมูลไม่ถูกต้อง'},400);}
+   let body;try{let bytes=await limitedBody(req,4194304);if(req.headers.get('content-type')==='application/gzip'){bytes=await limitedStream(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')),12001000);}body=JSON.parse(new TextDecoder().decode(bytes));}catch(err){if(err.status)throw err;return json({error:'รูปแบบข้อมูลไม่ถูกต้อง'},400);}
    const {expected_revision,new_payload}=body;
    if(!Number.isSafeInteger(expected_revision)||expected_revision<0||!new_payload||new_payload.version!==1||typeof new_payload.progress!=='object'||!new_payload.progress||!Array.isArray(new_payload.notebook?.notes))return json({error:'รูปแบบพื้นที่เรียนไม่ถูกต้อง'},400);
    if(expected_revision!==space.revision)return json({error:'มีข้อมูลใหม่จากอีกเครื่อง',code:'40001'},409);
