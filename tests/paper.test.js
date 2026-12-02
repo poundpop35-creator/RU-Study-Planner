@@ -43,7 +43,7 @@ test('offline flush never claims success and queued vector data survives reconne
  const cloud=cloudFixture(),space=createStudySpace({storage:memoryStorage(),progress:freshState(),clientFactory:()=>cloud.client,imageStore:imageCache(),settingsFetcher});
  try{await space.init();space.saveNotebook(book());cloud.fail(Error('offline'));await assert.rejects(()=>space.flush(),/offline/);assert.equal(space.info().dirty,true);cloud.fail(null);await space.flush();assert.equal(space.info().dirty,false);assert.ok(cloud.rows.get(cloud.owner.id).payload.notebook.notes[0].paper);}finally{space.dispose();}
 });
-test('capacity guard leaves headroom below 4 MB API request limit',()=>{assert.doesNotThrow(()=>assertCapacity({text:'x'.repeat(3700000)}));assert.throws(()=>assertCapacity({text:'ก'.repeat(1300000)}),/เต็ม/);});
+test('capacity guard allows large compressed workspaces but bounds decoded UTF-8',()=>{assert.doesNotThrow(()=>assertCapacity({text:'x'.repeat(11000000)}));assert.throws(()=>assertCapacity({text:'ก'.repeat(4000001)}),/เต็ม/);});
 
 test('paper upgrades notebook to version 2 so legacy clients cannot strip vector data',()=>{const v=validateNotebook(book());assert.equal(v.version,2);assert.equal(validateNotebook({...v,notes:[]}).version,2);assert.equal(validateNotebook({version:1,notes:[newNote()]}).version,1);});
 
