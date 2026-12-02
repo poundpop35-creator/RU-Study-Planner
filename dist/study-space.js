@@ -38,7 +38,7 @@ export const workspaceKey=id=>'ru-study-workspace.v1:'+id;
 const scriptLoads=new Map();
 export function loadScript(src){if(!scriptLoads.has(src))scriptLoads.set(src,new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>{scriptLoads.delete(src);reject(Error('โหลดเครื่องมือไม่สำเร็จ กรุณาลองอีกครั้ง'));};document.head.append(s);}));return scriptLoads.get(src);}
 const empty=()=>({version:1,progress:freshState(),notebook:freshNotebook()});
-export function assertCapacity(payload){if(new TextEncoder().encode(JSON.stringify(payload)).byteLength>12000000)throw Error('ข้อมูลพื้นที่เรียนเกิน 12 MB กรุณาส่งออกสำรองก่อนเพิ่มงาน');}
+export function assertCapacity(payload){if(payload?.progress&&new TextEncoder().encode(JSON.stringify(payload.progress)).byteLength>3800000)throw Error('พื้นที่ข้อมูลความคืบหน้าเต็ม กรุณาส่งออกสำรองก่อนเพิ่มงาน');if(new TextEncoder().encode(JSON.stringify(payload)).byteLength>12000000)throw Error('พื้นที่ข้อมูลเต็ม: เกิน 12 MB กรุณาส่งออกสำรองก่อนเพิ่มงาน');}
 const clone=value=>JSON.parse(JSON.stringify(value));
 const message=err=>err?.code==='40001'?'มีข้อมูลใหม่จากอีกเครื่อง กรุณาเลือกฉบับในหน้าข้อมูลและการซิงก์':err?.message||'เชื่อมต่อ Supabase ไม่ได้ กรุณาลองอีกครั้ง';
 // Supabase is authoritative. Device storage is only a recovery queue/cache.
