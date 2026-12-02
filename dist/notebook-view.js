@@ -177,14 +177,17 @@ export async function notebookAction(action,data,space,progress,render,toast){
      if(section){location.hash='#note/'+combined.id+'~'+section.id;return;}
      const separate=liveBook.notes.find(n=>n.course===details.course&&!n.archived&&!isCourseNotebook(n)&&!isLinkedSource(liveBook,n)&&noteSession(n)===details.session&&noteSource(n)==='classroom');
      if(separate)throw Error('มีโน้ตแยกครั้งนี้อยู่แล้ว กรุณาเปิดโน้ตเดิมหรือเชื่อมเข้ากับสมุดรวมก่อน');
-     const baseline=JSON.stringify(liveBook),scope=space.info().scope;await space.flush();
-     if(scope!==space.info().scope||baseline!==JSON.stringify(space.notebook()))throw Error('ข้อมูลเปลี่ยนแล้ว กรุณาลองใหม่');
+     const scope=space.info().scope;await space.flush();
+     if(scope!==space.info().scope)throw Error('พื้นที่เปลี่ยน กรุณาลองใหม่');
+     const refreshed=courseBookFor(space.notebook(),details.course);if(!refreshed||refreshed.id!==combined.id)throw Error('สมุดรวมเปลี่ยน กรุณาลองใหม่');
+     const already=sectionForSession(refreshed,details.session);if(already){location.hash='#note/'+refreshed.id+'~'+already.id;return;}
+     if(space.notebook().notes.some(n=>n.course===details.course&&!n.archived&&!isCourseNotebook(n)&&!isLinkedSource(space.notebook(),n)&&noteSession(n)===details.session&&noteSource(n)==='classroom'))throw Error('มีโน้ตแยกครั้งนี้แล้ว กรุณาเปิดโน้ตเดิม');
      const next=structuredClone(space.notebook()),target=next.notes.find(n=>n.id===combined.id),entry=newNote({...details,source:'classroom'}),result=appendSession(target.paper,'ครั้งที่ '+details.session+' · '+details.title,entry.id);
      next.notes.push(entry);target.paper=result.paper;target.updatedAt=new Date().toISOString();space.saveNotebook(next);await space.flush();
      location.hash='#note/'+combined.id+'~'+result.sectionId;return;
     }
    }
-   const note=newNote({course:l?.course||chosenCourse,lesson:l?.course===details.course?l.id:'',source:l?'prep':data.source||source||'general',title:l?.title||'โน้ตใหม่',...details});const latest=structuredClone(space.notebook());latest.notes.push(note);space.saveNotebook(latest);if(action==='nb-new'&&data.source==='general')quickInkId=note.id;location.hash='#note/'+note.id;}
+   const note=newNote({course:l?.course||chosenCourse,lesson:l?.course===details.course?l.id:'',source:l?'prep':data.source||source||'general',title:l?.title||'โน้ตใหม่',...details});const latest=structuredClone(space.notebook());latest.notes.push(note);space.saveNotebook(latest);if(action==='nb-new'&&data.source==='general')quickInkId=note.id;try{await space.flush();}catch(err){location.hash='#note/'+note.id;throw Error('สร้างโน้ตในเครื่องแล้ว แต่ยังไม่ยืนยันบน Cloud · '+err.message);}location.hash='#note/'+note.id;toast('สร้างโน้ตและบันทึกบน Cloud แล้ว');}
   if(action==='nb-delete'&&n){
    if(protectsNote(book,n))throw Error('โน้ตนี้เชื่อมกับสมุดหลักอยู่ จึงไม่ลบเพื่อรักษาข้อมูล');
    if(!await confirmNoteDelete(n.title))return;
