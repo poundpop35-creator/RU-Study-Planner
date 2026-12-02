@@ -1,10 +1,10 @@
 import {snapshotDigest,receiptStore} from './sync-receipt.js?v=20261129-clear-sync';
 import {samePaperValue} from './paper-core.js?v=20261130-region';
-import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261130-region';
+import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261202-notebook-save';
 import {protectsNote} from './course-notebook.js?v=20261130-region';
-import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261130-region';
+import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261202-notebook-save';
 import {accountClient,lookupAccount,sessionKey} from './notebook-account.js';
-import {createPersonalClient,personalKey} from './personal-client.js?v=20261124-documents20';
+import {createPersonalClient,personalKey} from './personal-client.js?v=20261202-notebook-save';
 import {supabaseConfig as config} from './supabase-config.js?v=20261027c';
 import {freshState,validateState} from './core.js?v=balanced-friday-replays-20261120';
 import {freshNotebook,validateEnvelope,validateNotebook,referencedImages} from './notebook-core.js?v=20261130-region';
@@ -227,7 +227,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   saveNotebook(value){requireAccount();const next=validateNotebook(value);if(JSON.stringify(next)===lastNotebookJSON)return true;assertCapacity({...payload,notebook:next});payload.notebook=next;return changed();},
   sync,
   async flush(){
-   requireAccount();const ticket=epoch,deadline=Date.now()+30000;
+   requireAccount();const ticket=epoch,deadline=Date.now()+90000;
    do{
     while(busy){if(Date.now()>deadline)throw Error('การบันทึกใช้เวลานาน กรุณาตรวจการเชื่อมต่อ');await new Promise(resolve=>setTimeout(resolve,50));}
     if(ticket!==epoch||disposed)throw Error('พื้นที่เปลี่ยน กรุณาเปิดโน้ตใหม่');
@@ -291,7 +291,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
    }finally{resolving=false;}
   },
   async deleteNote(id){
-   requireAccount();const ticket=epoch,deadline=Date.now()+30000;
+   requireAccount();const ticket=epoch,deadline=Date.now()+90000;
    const flush=async()=>{
     do{
      while(busy){if(Date.now()>deadline)throw Error('ยังซิงก์ไม่เสร็จ กรุณาลองลบอีกครั้ง');await new Promise(resolve=>setTimeout(resolve,50));}
