@@ -187,7 +187,7 @@ export async function notebookAction(action,data,space,progress,render,toast){
      location.hash='#note/'+combined.id+'~'+result.sectionId;return;
     }
    }
-   const note=newNote({course:l?.course||chosenCourse,lesson:l?.course===details.course?l.id:'',source:l?'prep':data.source||source||'general',title:l?.title||'โน้ตใหม่',...details});const latest=structuredClone(space.notebook());latest.notes.push(note);space.saveNotebook(latest);if(action==='nb-new'&&data.source==='general')quickInkId=note.id;try{await space.flush();}catch(err){location.hash='#note/'+note.id;throw Error('สร้างโน้ตในเครื่องแล้ว แต่ยังไม่ยืนยันบน Cloud · '+err.message);}location.hash='#note/'+note.id;toast('สร้างโน้ตและบันทึกบน Cloud แล้ว');}
+   const note=newNote({course:l?.course||chosenCourse,lesson:l?.course===details.course?l.id:'',source:l?'prep':data.source||source||'general',title:l?.title||'โน้ตใหม่',...details});const latest=structuredClone(space.notebook());latest.notes.push(note);space.saveNotebook(latest);if(action==='nb-new'&&data.source==='general')quickInkId=note.id;location.hash='#note/'+note.id;try{await space.flush();}catch(err){throw Error('สร้างโน้ตในเครื่องแล้ว แต่ยังไม่ยืนยันบน Cloud · '+err.message);}toast('สร้างโน้ตและบันทึกบน Cloud แล้ว');}
   if(action==='nb-delete'&&n){
    if(protectsNote(book,n))throw Error('โน้ตนี้เชื่อมกับสมุดหลักอยู่ จึงไม่ลบเพื่อรักษาข้อมูล');
    if(!await confirmNoteDelete(n.title))return;
