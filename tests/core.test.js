@@ -15,7 +15,7 @@ test('enrolled courses and dates exactly match supplied registration screenshot'
 test('no future exam dates are inferred from this semester',()=>assert.ok(courses.filter(c=>!c.enrolled).every(c=>c.exam===null&&c.slot===null)));
 test('plan has 28 distinct courses, 84 credits and matches all four categories',()=>{
  const s=planSummary(freshState());assert.equal(courses.length,28);assert.equal(new Set(courses.map(c=>c.id)).size,28);assert.deepEqual(s.planned,{core:18,required:24,elective:24,faculty:18});
- assert.deepEqual(s.termRows.map(t=>t.credits),[21,9,18,18,9,9,0]);assert.ok(s.termRows.every(t=>!t.over&&t.heavy<=2));
+ assert.deepEqual(s.termRows.map(t=>t.credits),[21,9,21,21,12,0,0]);assert.ok(s.termRows.every(t=>t.over===(t.id===4)&&t.heavy<=2));
  assert.equal(courses.find(c=>c.id==='POL2104').category,'faculty');
 });
 test('all required courses and foundation order remain represented',()=>{

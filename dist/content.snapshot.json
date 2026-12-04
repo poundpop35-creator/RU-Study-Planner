@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-10-18",
+  "updated": "2026-12-03",
   "config": {
     "categories": {
       "core": "วิชาแกน",
@@ -496,7 +496,7 @@
       "title": "กระบวนการงบประมาณในภาครัฐ",
       "category": "elective",
       "load": "หนัก",
-      "term": 5,
+      "term": 4,
       "exam": null,
       "slot": null,
       "reason": "หลังการคลังและการวางแผน",
@@ -508,7 +508,7 @@
       "title": "เทคโนโลยีการบริหาร",
       "category": "elective",
       "load": "กลาง",
-      "term": 5,
+      "term": 3,
       "exam": null,
       "slot": null,
       "reason": "เชื่อมองค์การกับเครื่องมือการบริหาร",
@@ -520,7 +520,7 @@
       "title": "แรงงานศึกษา",
       "category": "faculty",
       "load": "เบากว่า",
-      "term": 5,
+      "term": 2,
       "exam": null,
       "slot": null,
       "reason": "ต่อยอด HR และความสัมพันธ์ในการทำงาน",
@@ -556,13 +556,13 @@
     {
       "id": 4,
       "name": "ฤดูร้อน/2570",
-      "label": "เชื่อมภาพรวม",
+      "label": "เป้าขอจบ",
       "cap": 9
     },
     {
       "id": 5,
       "name": "1/2571",
-      "label": "เก็บครบโครงสร้าง",
+      "label": "สำรองวิชาค้าง",
       "cap": 22
     },
     {
