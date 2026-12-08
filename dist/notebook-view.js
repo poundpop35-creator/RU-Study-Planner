@@ -2,7 +2,7 @@ import {sessionView} from './session-view.js';
 import {scrollQuestion} from './quiz-scroll.js?v=20261126-shared';
 import {planRestore,confirmRestore} from './notebook-backup.js?v=20261130-region';
 import {paperPage} from './paper-view.js?v=20261208-image-layout';
-import {mountPaper,refreshPaper as refreshPaperEditor} from './paper-editor.js?v=20261208-image-layout';
+import {mountPaper,refreshPaper as refreshPaperEditor} from './paper-editor.js?v=20261208-rebase';
 import {openLegacy} from './paper-legacy.js?v=20261130-region';
 export function refreshPaper(space,route){try{const r=resolveCourseRoute(space.notebook(),route);if(!r)return false;const view=sessionView(space,r);return refreshPaperEditor(view.space,view.id);}catch{return false;}}
 import {confirmNoteDelete} from './note-delete-dialog.js?v=20261118-edit2';
