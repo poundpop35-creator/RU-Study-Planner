@@ -17,6 +17,25 @@ async function limitedStream(stream,max){
  if(reader)while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max){await reader.cancel();throw {status:413};}chunks.push(value);}
  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}return bytes;
 }
+// Apply against the exact revision read from the database. The final CAS
+// protects against concurrent legacy full saves as well as incremental saves.
+const record=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const validNoteId=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,90}$/.test(id);
+export function applyWorkspacePatch(base,patch){
+ if(!record(base)||!record(base.notebook)||!Array.isArray(base.notebook.notes)||!record(patch)||patch.version!==1||!Array.isArray(patch.order)||!Array.isArray(patch.upserts)||patch.order.length>500||patch.upserts.length>500)throw Error('invalid patch');
+ const order=new Set(patch.order);
+ if(order.size!==patch.order.length||!patch.order.every(validNoteId))throw Error('invalid order');
+ const notes=new Map(base.notebook.notes.map(n=>[n.id,n])),seen=new Set();
+ for(const n of patch.upserts){
+  if(!record(n)||!validNoteId(n.id)||!order.has(n.id)||seen.has(n.id))throw Error('invalid note');
+  seen.add(n.id);notes.set(n.id,n);
+ }
+ if(patch.order.some(id=>!notes.has(id)))throw Error('missing note');
+ if('workspace' in patch&&(!record(patch.workspace)||'notebook' in patch.workspace||patch.workspace.version!==1||!record(patch.workspace.progress)))throw Error('invalid workspace');
+ if('notebook' in patch&&(!record(patch.notebook)||'notes' in patch.notebook||![1,2,3,4,5,6,7,8,9,10].includes(patch.notebook.version)))throw Error('invalid notebook');
+ const omit=(obj,key)=>Object.fromEntries(Object.entries(obj).filter(([k])=>k!==key));
+ return {...(patch.workspace??omit(base,'notebook')),notebook:{...(patch.notebook??omit(base.notebook,'notes')),notes:patch.order.map(id=>notes.get(id))}};
+}
 // Custom authentication: a 256-bit secret is required for EVERY data operation.
 // The database stores only SHA-256(secret); URLs and logs never receive the key.
 export function createHandler(admin){return async req=>{
@@ -43,15 +62,25 @@ export function createHandler(admin){return async req=>{
   if(!space)return json({error:'ไม่พบข้อมูลสำหรับลิงก์นี้'},404);
   if(route==='/workspace'&&req.method==='GET'){
    const {data,error}=await table().select('payload,revision,updated_at').eq('id',space.id).single();
-   if(error)throw error;return json(data.payload?data:null);
+   if(error)throw error;return json(data.payload?{...data,patch_version:1}:null);
   }
   if(route==='/workspace'&&req.method==='POST'){
    let body;try{let bytes=await limitedBody(req,4194304);if(req.headers.get('content-type')==='application/gzip'){bytes=await limitedStream(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')),12001000);}body=JSON.parse(new TextDecoder().decode(bytes));}catch(err){if(err.status)throw err;return json({error:'รูปแบบข้อมูลไม่ถูกต้อง'},400);}
-   const {expected_revision,new_payload}=body;
-   if(!Number.isSafeInteger(expected_revision)||expected_revision<0||!new_payload||new_payload.version!==1||typeof new_payload.progress!=='object'||!new_payload.progress||!Array.isArray(new_payload.notebook?.notes))return json({error:'รูปแบบพื้นที่เรียนไม่ถูกต้อง'},400);
+   if(!record(body))return json({error:'รูปแบบพื้นที่เรียนไม่ถูกต้อง'},400);
+   const {expected_revision}=body;let new_payload=body.new_payload;
+   if(!Number.isSafeInteger(expected_revision)||expected_revision<0)return json({error:'รูปแบบพื้นที่เรียนไม่ถูกต้อง'},400);
    if(expected_revision!==space.revision)return json({error:'มีข้อมูลใหม่จากอีกเครื่อง',code:'40001'},409);
+   if('patch' in body){
+    if('new_payload' in body)return json({error:'ส่งข้อมูลซ้ำรูปแบบ'},400);
+    const {data:base,error}=await table().select('payload,revision').eq('id',space.id).single();
+    if(error)throw error;
+    if(base.revision!==expected_revision)return json({error:'มีข้อมูลใหม่จากอีกเครื่อง',code:'40001'},409);
+    try{new_payload=applyWorkspacePatch(base.payload,body.patch);}catch{return json({error:'ข้อมูลส่วนที่แก้ไขไม่ตรงกับฉบับเดิม กรุณาลองซิงก์ใหม่'},400);}
+   }
+   if(!new_payload||new_payload.version!==1||!record(new_payload.progress)||!Array.isArray(new_payload.notebook?.notes))return json({error:'รูปแบบพื้นที่เรียนไม่ถูกต้อง'},400);
+   if(new TextEncoder().encode(JSON.stringify(new_payload)).byteLength>12000000)return json({error:'ข้อมูลสมุดรวมเกิน 12 MB กรุณาส่งออกสำรองก่อนเพิ่มงาน'},413);
    const {data,error}=await table().update({payload:new_payload,revision:expected_revision+1,updated_at:new Date().toISOString()}).eq('id',space.id).eq('revision',expected_revision).select('revision,updated_at').maybeSingle();
-   if(error)throw error;if(!data)return json({error:'มีข้อมูลใหม่จากอีกเครื่อง',code:'40001'},409);return json(data);
+   if(error?.code==='23514')return json({error:'ข้อมูลสมุดเกินขนาดที่ฐานข้อมูลรองรับ',code:'WORKSPACE_CAPACITY'},413);if(error)throw error;if(!data)return json({error:'มีข้อมูลใหม่จากอีกเครื่อง',code:'40001'},409);return json(data);
   }
   if(route.startsWith('/document/')){
    const id=route.slice(10);
