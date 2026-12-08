@@ -1,3 +1,4 @@
+import {workspacePatch} from './workspace-patch.js?v=20261208-delta';
 import {snapshotDigest,receiptStore} from './sync-receipt.js?v=20261129-clear-sync';
 import {samePaperValue} from './paper-core.js?v=20261130-region';
 import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261202-notebook-save';
@@ -158,7 +159,15 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
     pendingAttempt=prepared?{revision:expectedRevision,body:prepared.body}:{revision:expectedRevision,snapshot};
     receipt=hash?{revision:expectedRevision,hash}:null;
     if(receipt)receiptCache().write(receipt);else receiptCache().clear();
-    const {data,error}=await (prepared?client.rpcPrepared(prepared.body):client.rpc('ru_study_save_workspace',{expected_revision:expectedRevision,new_payload:snapshot}));if(error)throw error;if(ticket!==epoch)return;
+    // Use an incremental request only when the server explicitly supports
+    // it and the baseline is exactly the revision we intend to update.
+    // Keep the full submitted snapshot/receipt for lost-response recovery.
+    let deltaBody=null;
+    if(client.rpcPrepared&&remote?.patch_version===1&&remote.revision===expectedRevision&&remote.payload){
+     const submitted=prepared?attemptedSnapshot():snapshot;
+     deltaBody=JSON.stringify({expected_revision:expectedRevision,patch:workspacePatch(remote.payload,submitted)});
+    }
+    const {data,error}=await (deltaBody?client.rpcPrepared(deltaBody):prepared?client.rpcPrepared(prepared.body):client.rpc('ru_study_save_workspace',{expected_revision:expectedRevision,new_payload:snapshot}));if(error)throw error;if(ticket!==epoch)return;
     revision=data.revision;lastSync=data.updated_at;dirty=edit!==savedEdit;if(persist())clearAttempt();
    }
    setStatus(dirty?'กำลังรอบันทึกใน Supabase…':lastSync?'บันทึกใน Supabase แล้ว':'เชื่อมต่อ Supabase แล้ว',dirty?'pending':'saved');
