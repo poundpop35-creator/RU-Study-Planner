@@ -1,4 +1,4 @@
-const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'content-type,apikey,x-study-key','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'content-type,apikey,x-study-key,x-bank-key','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{...cors,'Content-Type':'application/json'}});
 const coursePattern=/^(POL(?:1101|2104|2106|2107|2200|2301|2303)(?:-OWN)?|PALAD)$/;
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -24,6 +24,21 @@ export function createExamHandler(admin){return async req=>{
   const {data:space,error:spaceError}=await admin.from('ru_study_personal_spaces').select('id').eq('key_hash',hash).maybeSingle();
   if(spaceError)throw spaceError;if(!space)return json({error:'ไม่พบพื้นที่เรียน'},404);
   const url=new URL(req.url),course=url.searchParams.get('course')||'',set=url.searchParams.get('set')||'';
+  if(course==='POL2301-OWN'){
+   const bankKey=req.headers.get('x-bank-key')||'';
+   if(!/^[a-f0-9]{48}$/.test(bankKey))return json({error:'กรุณาเปิดลิงก์คลังข้อสอบส่วนตัว'},403);
+   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(bankKey));
+   const bankHash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+   const bank=()=>admin.from('ru_study_private_exam_sets').select(url.searchParams.get('bank')==='1'?'set_key,label,items':'set_key').eq('course',course).eq('bank_key_hash',bankHash);
+   if(url.searchParams.get('bank')==='1'){
+    if(req.method!=='GET')return json({error:'ไม่รองรับคำขอ'},405);
+    const {data,error}=await bank();if(error)throw error;if(!data?.length)return json({error:'รหัสเข้าถึงคลังไม่ถูกต้อง'},403);
+    const order=['1-69','s-68','2-68','s-67','1-67'];
+    data.sort((a,b)=>order.indexOf(a.set_key)-order.indexOf(b.set_key));
+    return json({name:'องค์การและการบริหารในภาครัฐ · ข้อสอบจากเอกสาร',sets:Object.fromEntries(data.map(x=>[x.set_key,x.label])),items:data.flatMap(x=>x.items)});
+   }
+   const {data,error}=await bank().eq('set_key',set).maybeSingle();if(error)throw error;if(!data)return json({error:'ไม่มีสิทธิ์เข้าถึงชุดข้อสอบ'},403);
+  }
   if(!coursePattern.test(course)||!set||set.length>150||/[\x00-\x1f]/.test(set))return json({error:'ไม่พบชุดข้อสอบ'},400);
   const table=()=>admin.from('ru_study_exam_attempts');
   const filter=q=>q.eq('space_id',space.id).eq('course',course).eq('set_key',set);

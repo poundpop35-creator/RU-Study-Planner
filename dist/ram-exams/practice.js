@@ -1,9 +1,24 @@
+import {supabaseConfig as cfg} from '../supabase-config.js';
+import {sharedKey} from '../shared-space.js?v=20261130-region';
 import {createExamAttempts,summarizeAttempt,renderAttemptHistory} from '../exam-attempts.js?v=20261201-retry';
 import {scrollQuestion,cancelQuestionScroll} from '../quiz-scroll.js?v=20261126-shared';
 import {accepts,answerKey,parsedAnswer,scoreSet} from './score.js?v=20261123-multikey';
 
 const el=id=>document.getElementById(id);
 const course=new URL(location.href).searchParams.get('course');
+const privateBank=course==='POL2301-OWN';
+const bankStorage='ru:private-exam-key:POL2301';
+let bankKey='';
+if(privateBank){
+ const supplied=/^#bank=([a-f0-9]{48})$/.exec(location.hash)?.[1];
+ try{bankKey=supplied||localStorage.getItem(bankStorage)||'';if(supplied)localStorage.setItem(bankStorage,supplied);}catch{bankKey=supplied||'';}
+ if(supplied)history.replaceState(null,'',location.pathname+location.search);
+}
+async function privateRequest(set,body,bank=false){
+ const url=cfg.url+'/functions/v1/exam-attempts?'+new URLSearchParams({course,...(bank?{bank:'1'}:{set})});
+ const response=await fetch(url,{method:body?'POST':'GET',headers:{apikey:cfg.publishableKey,'x-study-key':sharedKey,'x-bank-key':bankKey,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(20000)});
+ const result=await response.json();if(!response.ok){const err=Error(result.error||'โหลดข้อมูลไม่สำเร็จ');err.code=result.code;throw err;}return result;
+}
 const answers=new Map();
 let groups=new Map(),setNames={},index=0,bank=null,storageWarning=false;
 const currentList=()=>groups.get(el('sets').value)||[];
@@ -21,7 +36,7 @@ function getLegacyAnswer(q){
 }
 const setKey=()=>el('sets').value;
 const legacy=set=>Object.fromEntries((groups.get(set)||[]).flatMap(q=>{const v=getLegacyAnswer(q);return v===null?[]:[[String(q.id),v]];}));
-const attempts=createExamAttempts({course,legacy,onChange:set=>{if(bank&&set===setKey()){if(!el('results').hidden)showResults(false);else showQuestion();}},onStatus:(set,t)=>{if(set===setKey())el('attempt-status').textContent=t;}});
+const attempts=createExamAttempts({course,...(privateBank?{request:privateRequest}:{}),legacy,onChange:set=>{if(bank&&set===setKey()){if(!el('results').hidden)showResults(false);else showQuestion();}},onStatus:(set,t)=>{if(set===setKey())el('attempt-status').textContent=t;}});
 function getAnswer(q){
  const data=attempts.state(setKey()).answers,k=String(q.id);return Object.hasOwn(data,k)?data[k]:null;
 }
@@ -76,7 +91,7 @@ function showQuestion(){
  el('exercise').hidden=false;
  el('number').max=list.length;
  el('number').value=index+1;
- el('count').textContent='ข้อ '+(index+1)+' / '+list.length;
+ el('count').textContent='ข้อ '+(index+1)+' / '+list.length+(privateBank?' · ข้อเดิม '+q.n+' · PDF หน้า '+q.p:'');
  el('question').textContent=q.q;
  el('feedback').hidden=true;
  el('prev').disabled=index===0;
@@ -142,7 +157,7 @@ function showResults(scroll=true){
  el('final-answered').textContent=data.answered;
  el('score-ring').style.setProperty('--score',data.percent+'%');
  el('score-ring').setAttribute('aria-label','ตอบถูก '+data.correct+' จาก '+data.gradable+' ข้อที่นับคะแนน คิดเป็น '+data.percent+'%');
- const missed=list.map((q,i)=>[i,q]).filter(([,q])=>!accepts(q,getAnswer(q))||getAnswer(q)===null);
+ const missed=list.map((q,i)=>[i,q]).filter(([,q])=>getAnswer(q)===null||Number.isInteger(q.a)&&!accepts(q,getAnswer(q)));
  el('review-heading').textContent=missed.length?'ข้อที่ตอบผิดหรือยังไม่ได้ทำ · '+missed.length+' ข้อ':'ตอบถูกครบทุกข้อ 🎉';
  displayReview(missed);
  updateOverview();
@@ -155,13 +170,23 @@ async function resetCurrentSet(){
  try{await attempts.reset(set,summary());if(set===setKey()){index=0;goToQuestion();}}catch(err){el('attempt-status').textContent=err.message;}
 }
 async function openBank(){
- if(course!=='PALAD'&&!/^POL(?:1101|2104|2106|2107|2200|2301|2303)$/.test(course))
+ if(!privateBank&&course!=='PALAD'&&!/^POL(?:1101|2104|2106|2107|2200|2301|2303)$/.test(course))
   throw Error('ไม่พบรายวิชานี้ กรุณากลับไปเลือกวิชาฝึกสอบ');
+ let parsed;
+ if(privateBank){
+  el('title').textContent='POL2301 · คลังข้อสอบจากเอกสาร';
+  el('source').parentElement.textContent='คลังส่วนตัวจาก PDF · เฉลยตามเอกสาร ข้อขัดแย้งที่ตรวจพบไม่นับคะแนน';
+  document.title='POL2301 · ข้อสอบเก่า · RU Study Planner';
+  document.querySelector('.ram-top-current').textContent='ฝึกทำข้อสอบ / คลังส่วนตัว';
+  if(!/^[a-f0-9]{48}$/.test(bankKey))throw Error('เปิดคลังครั้งแรกด้วยลิงก์ส่วนตัวที่ได้รับ');
+  parsed=await privateRequest('',undefined,true);
+ }else{
  const response=await fetch(course==='PALAD'?'./PALAD.json':'./'+course+'.gz');
  if(!response.ok)throw Error('โหลดชุดข้อสอบไม่สำเร็จ');
  const bytes=new Uint8Array(await response.arrayBuffer());
  const body=bytes[0]===31?new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')):bytes;
- const parsed=await new Response(body).json();
+ parsed=await new Response(body).json();
+ }
  if(course==='PALAD'){
   el('title').textContent='ติวสอบปลัด';
   el('source').parentElement.textContent='เป้าหมายการฝึก · ปี 2571';
@@ -175,15 +200,15 @@ async function openBank(){
   if(typeof q.id!=='string'&&typeof q.id!=='number')throw Error('รหัสคำถามไม่ถูกต้อง');
   if(!Array.isArray(q.o)||q.o.length<2||!q.o.every(x=>typeof x==='string')||typeof q.q!=='string')
    throw Error('เนื้อหาคำถามไม่ถูกต้อง');
-  if(!Number.isInteger(q.a)||q.a<0||q.a>=q.o.length)throw Error('เฉลยในชุดข้อสอบไม่ถูกต้อง');
+  if(!(privateBank&&q.a===null)&&(!Number.isInteger(q.a)||q.a<0||q.a>=q.o.length))throw Error('เฉลยในชุดข้อสอบไม่ถูกต้อง');
   const key=String(q.set);
   if(!groups.has(key))groups.set(key,[]);
   groups.get(key).push(q);
  }
  bank=parsed;
  setNames=parsed.sets;
- if(course!=='PALAD')el('title').textContent=course+' · '+String(parsed.name||'ฝึกทำข้อสอบ');
- if(course!=='PALAD')el('source').href='https://ram-test-hub.com/s/'+course+'/';
+ if(!privateBank&&course!=='PALAD')el('title').textContent=course+' · '+String(parsed.name||'ฝึกทำข้อสอบ');
+ if(!privateBank&&course!=='PALAD')el('source').href='https://ram-test-hub.com/s/'+course+'/';
  el('sets').replaceChildren(...[...groups].map(([key,list])=>
   new Option(String(setNames[key]||key)+' · '+list.length+' ข้อ',key)));
  const requestedSet=new URL(location.href).searchParams.get('set');
@@ -199,7 +224,7 @@ async function openBank(){
  el('finish').onclick=showResults;
  el('back-to-questions').onclick=goToQuestion;
  el('review-wrong').onclick=()=>{
-  const list=currentList(),wrong=list.findIndex(q=>getAnswer(q)!==null&&!accepts(q,getAnswer(q)));
+  const list=currentList(),wrong=list.findIndex(q=>Number.isInteger(q.a)&&getAnswer(q)!==null&&!accepts(q,getAnswer(q)));
   const pending=list.findIndex(q=>getAnswer(q)===null);
   index=wrong>=0?wrong:pending>=0?pending:0;
   goToQuestion();
@@ -212,4 +237,5 @@ async function openBank(){
 openBank().catch(error=>{
  el('status').classList.add('is-error');
  el('status').textContent=error?.message||'เปิดชุดข้อสอบไม่สำเร็จ';
+ if(privateBank){const b=document.createElement('button');b.className='button secondary';b.textContent='กรอกรหัสคลังส่วนตัว';b.onclick=()=>{const key=prompt('กรอกรหัสคลังข้อสอบส่วนตัว 48 ตัว');if(key&&/^[a-f0-9]{48}$/.test(key.trim()))location.href=location.pathname+location.search+'#bank='+key.trim(),location.reload();};el('status').after(b);}
 });

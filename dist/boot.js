@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261208-image-layout'); }
+try { await import('./app.js?v=20261208-pol2301'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
