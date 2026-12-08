@@ -76,5 +76,5 @@ test('standalone quiz explicit navigation renders then scrolls, unlike answering
  assert.match(js,/el\('back-to-questions'\)\.onclick=goToQuestion/);
  assert.match(js,/await attempts\.answer\(set,String\(q\.id\),i\)/);
  assert.match(html,/id="question" tabindex="-1"/);
- assert.match(html,/practice\.js\?v=20261201-retry/);
+ assert.match(html,/practice\.js\?v=20261208-pol2301/);
 });
