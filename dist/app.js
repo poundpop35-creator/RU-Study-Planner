@@ -12,7 +12,7 @@ import {documentsPage} from './documents-view.js?v=20261027c';
 import {examEvidenceTable,examEvidenceCard,readingExamFormats,registrationExam} from './exam-evidence.js?v=20261113b';
 import {sections,sectionFor,sectionTabs} from './navigation.js';
 import {prepNotice,classroomPage} from './study-sections.js?v=20261125-auto-coursebooks';
-import {createStudySpace} from './study-space.js?v=20261208-delta';
+import {createStudySpace} from './study-space.js?v=20261208-rebase';
 import {notebookPage,notePage,mountEditor,refreshPaper,destroyEditor,notebookAction,notebookSearch,notebookFilter,importNotebook} from './notebook-view.js?v=20261208-image-layout';
 import {accountPage,accountAction} from './account-view.js?v=20261130-recovery-file';
 import {courseResources,resourcesPage} from './resources-view.js?v=20261027c';
