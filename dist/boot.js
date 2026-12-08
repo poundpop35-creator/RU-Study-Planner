@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261208-delta'); }
+try { await import('./app.js?v=20261208-image-layout'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
