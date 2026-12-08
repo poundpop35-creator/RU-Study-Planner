@@ -1,3 +1,4 @@
+import {workspaceBaseline,validBaseline,rebaseWorkspace} from './workspace-rebase.js?v=20261208-rebase';
 import {workspacePatch} from './workspace-patch.js?v=20261208-delta';
 import {snapshotDigest,receiptStore} from './sync-receipt.js?v=20261129-clear-sync';
 import {samePaperValue} from './paper-core.js?v=20261130-region';
@@ -41,7 +42,7 @@ export function loadScript(src){if(!scriptLoads.has(src))scriptLoads.set(src,new
 const empty=()=>({version:1,progress:freshState(),notebook:freshNotebook()});
 export function assertCapacity(payload){if(payload?.progress&&new TextEncoder().encode(JSON.stringify(payload.progress)).byteLength>3800000)throw Error('พื้นที่ข้อมูลความคืบหน้าเต็ม กรุณาส่งออกสำรองก่อนเพิ่มงาน');if(new TextEncoder().encode(JSON.stringify(payload)).byteLength>12000000)throw Error('พื้นที่ข้อมูลเต็ม: เกิน 12 MB กรุณาส่งออกสำรองก่อนเพิ่มงาน');}
 const clone=value=>JSON.parse(JSON.stringify(value));
-const message=err=>err?.code==='40001'?'มีข้อมูลใหม่จากอีกเครื่อง กรุณาเลือกฉบับในหน้าข้อมูลและการซิงก์':err?.message||'เชื่อมต่อ Supabase ไม่ได้ กรุณาลองอีกครั้ง';
+const message=err=>err?.code==='40001'?'ข้อมูลในเครื่องต่างจาก Cloud กรุณาตรวจสอบฉบับก่อนซิงก์':err?.message||'เชื่อมต่อ Supabase ไม่ได้ กรุณาลองอีกครั้ง';
 // Supabase is authoritative. Device storage is only a recovery queue/cache.
 export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()=>{},onStatus=()=>{},clientFactory,settingsFetcher=fetch,imageStore={get:getImage,put:putImage},checkpointStore}){
  let membership={},migrationWarning='';
@@ -55,7 +56,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  const localCheckpoint=checkpointStore||{write:(key,value)=>directJournal('write',key,value).catch(()=>work.journal(key,value)),read:async key=>directJournal('read',key).catch(async()=>(await work.readJournal([key])).find(x=>x.key===key)?.value)};
  const receiptCache=()=>receiptStore(storage,workspaceKey(scope)+':submitted');
  function clearAttempt(){pendingAttempt=null;receipt=null;receiptCache().clear();}
- let pendingAttempt=null,lastNotebookJSON=JSON.stringify(payload.notebook);
+ let baseline=null,pendingAttempt=null,lastNotebookJSON=JSON.stringify(payload.notebook);
  const attemptedSnapshot=()=>pendingAttempt?.body?JSON.parse(pendingAttempt.body).new_payload:pendingAttempt?.snapshot;
  function rememberNotebook(){lastNotebookJSON=JSON.stringify(payload.notebook);}
  function automaticSync(){return sync(false,true);}
@@ -73,7 +74,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  }
  let resolving=false;
  async function restore(){
-  payload=empty();revision=0;dirty=false;lastSync='';locked=false;cacheWarning='';pendingAttempt=null;receipt=receiptCache().read();
+  payload=empty();revision=0;dirty=false;lastSync='';locked=false;cacheWarning='';baseline=null;pendingAttempt=null;receipt=receiptCache().read();
   cacheSavedAt=0;useIndexedCache=false;localCheckpointPending=false;cacheSerial++;
   const ticket=epoch,key=checkpointKey();let local=null,backup=null;
   const decode=v=>{if(!v)return null;const x=typeof v==='string'?JSON.parse(v):v;return {...x,payload:validateEnvelope(x.payload,validateState)};};
@@ -82,11 +83,11 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   if(ticket!==epoch||disposed)return;
   const useBackup=backup&&(!local||Number(backup.savedAt||0)>Number(local.savedAt||0));
   const v=useBackup?backup:local;
-  if(v){payload=v.payload;revision=Number.isSafeInteger(v.revision)&&v.revision>=0?v.revision:0;dirty=v.dirty===true;lastSync=v.lastSync||'';cacheSavedAt=Number(v.savedAt)||0;useIndexedCache=!!useBackup;cacheWarning='';}
+  if(v){payload=v.payload;revision=Number.isSafeInteger(v.revision)&&v.revision>=0?v.revision:0;dirty=v.dirty===true;lastSync=v.lastSync||'';cacheSavedAt=Number(v.savedAt)||0;useIndexedCache=!!useBackup;cacheWarning='';baseline=validBaseline(v.baseline,revision)?v.baseline:null;}
   rememberNotebook();
  }
  function persist(){
-  const savedAt=cacheSavedAt=Math.max(Date.now(),cacheSavedAt+1),record={payload:{...payload},revision,dirty,lastSync,savedAt},serial=++cacheSerial,ticket=epoch,key=checkpointKey();
+  const savedAt=cacheSavedAt=Math.max(Date.now(),cacheSavedAt+1),record={payload:{...payload},revision,dirty,lastSync,savedAt,...(validBaseline(baseline,revision)?{baseline}:{})},serial=++cacheSerial,ticket=epoch,key=checkpointKey();
   if(!useIndexedCache)try{storage.setItem(workspaceKey(scope),JSON.stringify(record));cacheWarning='';localCheckpointPending=false;return true;}catch{useIndexedCache=true;}
   // IndexedDB can hold the recovery copy when the synchronous browser quota
   // is full. Do not report durable until its transaction has committed.
@@ -106,7 +107,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  async function fetchRemote(uid){const {data,error}=await client.from('ru_study_workspaces').select('payload,revision,updated_at').eq('user_id',uid).maybeSingle();if(error)throw error;return data;}
  async function upload(id,blob,uid){const {error}=await client.storage.from('ru-study-notes').upload(uid+'/'+id,blob,{contentType:blob.type,upsert:false});if(error&&!['409','Duplicate'].includes(String(error.statusCode||error.error))&&!/already exists|duplicate/i.test(error.message||''))throw error;}
  async function sync(force=false,automatic=false){
-  if(!user||!client||busy||conflict||disposed)return;
+  if(!user||!client||busy||(conflict&&automatic)||disposed)return;
   if(automatic&&!force&&hydrated&&!canAutoSync()){if(dirty)schedule();return;}
   const ticket=epoch,uid=user.id,wasHydrated=hydrated;busy=true;clearTimeout(timer);
   if(dirty||!wasHydrated)setStatus(dirty?'กำลังบันทึกใน Supabase…':'กำลังตรวจข้อมูลจาก Supabase…',dirty?'saving':'loading');
@@ -115,6 +116,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
    if(automatic&&!force&&wasHydrated&&!canAutoSync()){setStatus(dirty?'เก็บงานแล้ว · รอจังหวะพักเพื่อซิงก์':'เชื่อมต่อ Supabase แล้ว',dirty?'pending':'saved');return;}
    if(remote){
     const incoming=validateEnvelope(remote.payload,validateState);
+    const oldBaseline=baseline,remoteBaseline=await workspaceBaseline(incoming,remote.revision).catch(()=>null);if(ticket!==epoch||disposed)return;
     referencedImages(incoming.notebook).forEach(id=>uploaded.add(id));
     // The cloud is authoritative: even an equal revision is insufficient
     // evidence that a device's cached notebook is complete and current.
@@ -127,18 +129,33 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
      acknowledged=!!hash&&hash===receipt?.hash;
     }
     if(acknowledged){
-     revision=remote.revision;lastSync=remote.updated_at;
+     revision=remote.revision;lastSync=remote.updated_at;baseline=remoteBaseline;conflict=false;
      dirty=!samePaperValue(payload,incoming);if(persist())clearAttempt();
     }else if(dirty&&samePaperValue(incoming,payload)){
-     revision=remote.revision;lastSync=remote.updated_at;dirty=false;if(persist())clearAttempt();
+     revision=remote.revision;lastSync=remote.updated_at;baseline=remoteBaseline;conflict=false;dirty=false;if(persist())clearAttempt();
     }else{
      const staleCache=!dirty&&!samePaperValue(incoming,payload);
      if(remote.revision!==revision||staleCache){
-      if(dirty){hydrated=true;conflict=true;clearAttempt();throw {code:'40001'};}
-      payload=incoming;rememberNotebook();revision=remote.revision;lastSync=remote.updated_at;hydrated=true;persist();onProgress(payload.progress);onChange();
+      if(dirty){
+       const editAtCheck=edit,local=clone(payload);
+       const merged=validBaseline(oldBaseline,revision)?await rebaseWorkspace(oldBaseline,local,incoming,remote.revision).catch(()=>null):null;
+       if(ticket!==epoch||disposed)return;
+       if(edit!==editAtCheck){setStatus('มีงานใหม่ระหว่างตรวจข้อมูล · จะตรวจใหม่อีกครั้ง','pending');return;}
+       if(!merged){hydrated=true;conflict=true;clearAttempt();throw {code:'40001'};}
+       const changedByCloud=!samePaperValue(payload,merged.payload);
+       payload=merged.payload;rememberNotebook();revision=remote.revision;lastSync=remote.updated_at;baseline=merged.baseline;hydrated=true;conflict=false;
+       dirty=!samePaperValue(payload,incoming);clearAttempt();persist();
+       if(changedByCloud){onProgress(payload.progress);onChange();}
+      }else{
+       payload=incoming;rememberNotebook();revision=remote.revision;lastSync=remote.updated_at;baseline=remoteBaseline;hydrated=true;conflict=false;persist();onProgress(payload.progress);onChange();
+      }
+     }else{
+      // Same cloud revision: remember its exact baseline even for an old dirty cache.
+      const hadBaseline=validBaseline(baseline,revision);baseline=remoteBaseline;conflict=false;if(!hadBaseline&&baseline)persist();
      }
     }
    }else if(revision>0){locked=true;throw Error('ไม่พบข้อมูลบัญชีที่เคยบันทึกใน Supabase หยุดการเขียนทับเพื่อรักษาข้อมูลเดิม');}
+   if(!remote&&revision===0&&!baseline){baseline=await workspaceBaseline(empty(),0).catch(()=>null);if(ticket!==epoch||disposed)return;}
    hydrated=true;
    if(dirty){
     const savedEdit=edit,expectedRevision=revision,source={...payload};let prepared=null,snapshot=null;
@@ -168,6 +185,8 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
      deltaBody=JSON.stringify({expected_revision:expectedRevision,patch:workspacePatch(remote.payload,submitted)});
     }
     const {data,error}=await (deltaBody?client.rpcPrepared(deltaBody):prepared?client.rpcPrepared(prepared.body):client.rpc('ru_study_save_workspace',{expected_revision:expectedRevision,new_payload:snapshot}));if(error)throw error;if(ticket!==epoch)return;
+    const confirmed=prepared?attemptedSnapshot():snapshot;
+    baseline=await workspaceBaseline(confirmed,data.revision).catch(()=>null);if(ticket!==epoch||disposed)return;
     revision=data.revision;lastSync=data.updated_at;dirty=edit!==savedEdit;if(persist())clearAttempt();
    }
    setStatus(dirty?'กำลังรอบันทึกใน Supabase…':lastSync?'บันทึกใน Supabase แล้ว':'เชื่อมต่อ Supabase แล้ว',dirty?'pending':'saved');
@@ -188,7 +207,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  async function switchUser(next){
   if(disposed)return;
   if((next?.id||'guest')===scope){user=next;if(user)await sync();else setStatus('เข้าสู่ระบบเพื่อเปิดข้อมูลจาก Supabase','auth');return;}
-  clearTimeout(timer);epoch++;edit=0;pendingAttempt=null;receipt=null;user=next;scope=user?.id||'guest';conflict=false;hydrated=false;uploaded.clear();
+  clearTimeout(timer);epoch++;edit=0;baseline=null;pendingAttempt=null;receipt=null;user=next;scope=user?.id||'guest';conflict=false;hydrated=false;uploaded.clear();
   if(user)await restore();else{payload=empty();revision=0;dirty=false;lastSync='';locked=false;cacheWarning='';localCheckpointPending=false;rememberNotebook();}
   if(disposed||user!==next)return;
   setStatus(user?'กำลังโหลดข้อมูลบัญชีจาก Supabase…':'เข้าสู่ระบบเพื่อเปิดข้อมูลจาก Supabase',user?'loading':'auth');onProgress(payload.progress);onChange();
@@ -240,7 +259,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
    do{
     while(busy){if(Date.now()>deadline)throw Error('การบันทึกใช้เวลานาน กรุณาตรวจการเชื่อมต่อ');await new Promise(resolve=>setTimeout(resolve,50));}
     if(ticket!==epoch||disposed)throw Error('พื้นที่เปลี่ยน กรุณาเปิดโน้ตใหม่');
-    if(conflict||locked)throw Error(status);
+    if(locked)throw Error(status);
     await sync(true);if(ticket!==epoch||disposed)throw Error('พื้นที่เปลี่ยน กรุณาเปิดโน้ตใหม่');if(conflict||locked||phase==='error')throw Error(status);
     if(Date.now()>deadline)throw Error('ยังบันทึกไม่เสร็จ กรุณาลองอีกครั้ง');
    }while(dirty||busy);
@@ -288,13 +307,13 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
      if(!useLocal||recoveryFile?.kind!=='ru-study-conflict-recovery'||recoveryFile.version!==1||recoveryFile.revision!==remote.revision||!samePaperValue(recoveryFile.local,payload)||!samePaperValue(recoveryFile.remote,remote.payload))
       throw Error('ไฟล์กู้คืนไม่ตรงกับข้อมูลล่าสุด กรุณาสร้างและบันทึกไฟล์ใหม่');
     }else await recoveryBackup({local:clone(payload),remote:remote.payload,revision:remote.revision});
-    current();
+    const resolvedBaseline=await workspaceBaseline(incoming,remote.revision).catch(()=>null);current();
     if(!useLocal){payload=incoming;dirty=false;onProgress(payload.progress);onChange();}
     else{
      if(remote.payload.migrations)payload.migrations=[...new Set([...(payload.migrations||[]),...remote.payload.migrations])];
      dirty=true;
     }
-    revision=remote.revision;lastSync=remote.updated_at;
+    revision=remote.revision;lastSync=remote.updated_at;baseline=resolvedBaseline;
     conflict=false;clearAttempt();rememberNotebook();persist();await sync(true);
     if(conflict||phase==='error'||dirty)throw Error(status);
    }finally{resolving=false;}

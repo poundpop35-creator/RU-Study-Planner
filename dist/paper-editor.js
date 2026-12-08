@@ -175,7 +175,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  const say=(text,bad=false)=>{const el=$('#paper-hint');el.textContent=unsaved?(draftReason||'มีงานที่บันทึกไม่สำเร็จ')+' · กดบันทึกงานหรือสำรองงานค้าง':text;el.classList.toggle('error',bad||!!unsaved);syncLocalStatus();};
  const unsubscribeStatus=space.subscribeStatus?.(syncLocalStatus);
  const idle=paperIdle({active:()=>!!(gesture||editing||pointers.size||navigationTouches.size)});
- const cloudIdle=paperIdle({delay:300000,active:()=>!!(gesture||editing||pointers.size||navigationTouches.size||pendingEdits()||unsaved)});
+ const cloudIdle=paperIdle({delay:300000,active:()=>!!(gesture||editing||pointers.size||navigationTouches.size||pendingEdits()||unsaved||loadingImages)});
  cloudIdle.touch();
  const releaseSyncGuard=space.setAutoSyncGuard?.(()=>cloudIdle.ready());
  function activity(){idle.touch();cloudIdle.touch();if(pendingEdits()&&!inkTimer)scheduleInk();}
@@ -239,7 +239,7 @@ export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection
  }
  const selectIds=ids=>expandSelection(page().objects,ids);
  const currentNote=()=>space.notebook().notes.find(n=>n.id===id);
- const writable=()=>{const i=space.info();if(i.scope!==scope||!i.canEdit)throw Error('ยังเชื่อมต่อพื้นที่จดไม่ได้ กรุณารอหรือลองเชื่อมต่อใหม่');if(i.conflict)throw Error('มีการแก้พร้อมกัน เปิด “ข้อมูลและการซิงก์” เพื่อเลือกฉบับก่อน');};
+ const writable=()=>{const i=space.info();if(i.scope!==scope||!i.canEdit)throw Error('ยังเชื่อมต่อพื้นที่จดไม่ได้ กรุณารอหรือลองเชื่อมต่อใหม่');if(i.conflict)throw Error('ข้อมูลในเครื่องต่างจาก Cloud กดซิงก์ตอนนี้เพื่อตรวจสอบ หรือเปิดข้อมูลและการซิงก์');};
  function persist(next,record=true,attachments=[],inkOnly=false){
   cloudIdle.touch();
   let previous,before,oldPages,added,removed,after;
