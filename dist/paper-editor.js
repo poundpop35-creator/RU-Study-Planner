@@ -1,3 +1,4 @@
+import {layoutImages} from './paper-image-layout.js?v=20261208-image-layout';
 import {computeRegion} from './paper-region-client.js?v=20261130-region';
 import {regionContains} from './paper-region-fill.js?v=20261130-region';
 import {bucketTarget,setBucketFill,fillContains,fillable} from './paper-bucket.js?v=20261130-region';
@@ -2259,14 +2260,42 @@ bind(rich,'keyup',()=>{
   if(e.detail>=2)editFromDesktopDoubleClick(e);
  });
  bind(viewport,'wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();const r=viewport.getBoundingClientRect();zoomAt(zoom*Math.exp(-e.deltaY*.005),e.clientX-r.left,e.clientY-r.top);}},{passive:false});
+ async function chooseImageLayout(count){
+  const d=$('#paper-image-layout-dialog');
+  $('#paper-image-layout-count').textContent='เลือกวิธีวาง '+count+' ภาพ ตามลำดับไฟล์ที่เลือก';
+  d.returnValue='cancel';const closed=new Promise(resolve=>d.addEventListener('close',resolve,{once:true}));d.showModal();await closed;
+  return ['vertical','horizontal'].includes(d.returnValue)?d.returnValue:null;
+ }
  async function insertImages(files,anchor=placement()){
-  finishText();loadingImages++;let n=0;try{for(const file of files){
-   if(closed||pageId!==anchor.pageId)throw Error('เปลี่ยนหน้ากระดาษแล้ว กรุณาเลือกตำแหน่งแทรกรูปใหม่');writable();say('กำลังส่งรูปขึ้น Supabase…');const imageId=await space.uploadImage(file);if(closed)return;const url=URL.createObjectURL(file),img=new Image();img.src=url;await img.decode();if(closed){URL.revokeObjectURL(url);return;}images.set(imageId,url);imageVersion++;const w=Math.min(620,img.naturalWidth),height=Math.min(900,w*img.naturalHeight/img.naturalWidth),actualW=height*img.naturalWidth/img.naturalHeight;
-   if(pageId!==anchor.pageId){URL.revokeObjectURL(url);images.delete(imageId);throw Error('เปลี่ยนหน้ากระดาษแล้ว กรุณาแทรกรูปใหม่');}
-   const wFit=Math.min(actualW,canvasWidth()),hFit=height*wFit/actualW,at=fitPlacement({x:anchor.x+n*20,y:anchor.y+n*20},wFit,hFit,canvasWidth(),canvasLimit());n++;
-   ensureCanvasHeight(at.y+hFit);
-   const o={id:uid(),type:'image',...at,w:wFit,h:hFit,imageId};if(change(p=>p.objects.push(o))){selected=new Set([o.id]);tool='select';activePanel='select';collapsePhoneMore();draw();}}
-  }catch(err){say(err.message,true);}finally{loadingImages--;}
+  files=files.filter(f=>/^image\/(png|jpeg|webp|gif)$/.test(f.type));
+  if(!files.length)return;
+  if(loadingImages||$('#paper-image-layout-dialog').open){say('กำลังนำเข้ารูปชุดก่อนหน้า กรุณาให้เสร็จก่อน',true);return;}
+  finishText();loadingImages++;let n=0;const pending=[];
+  try{
+   const direction=files.length>1?await chooseImageLayout(files.length):'vertical';if(!direction||closed)return;
+   if(pageId!==anchor.pageId)throw Error('เปลี่ยนหน้ากระดาษแล้ว กรุณาเลือกตำแหน่งแทรกรูปใหม่');
+   writable();say('กำลังตรวจขนาดรูป '+files.length+' ภาพ…');
+   for(const file of files){
+    const url=URL.createObjectURL(file),item={file,url};pending.push(item);
+    const img=new Image();img.src=url;await img.decode();if(closed)return;
+    const w=Math.min(620,img.naturalWidth),h=Math.min(900,w*img.naturalHeight/img.naturalWidth);
+    item.w=h*img.naturalWidth/img.naturalHeight;item.h=h;
+   }
+   const positions=layoutImages(pending,anchor,canvasWidth(),canvasLimit(),direction);
+   for(const [i,item] of pending.entries()){
+    if(closed||pageId!==anchor.pageId)throw Error('เปลี่ยนหน้ากระดาษแล้ว กรุณาเลือกตำแหน่งแทรกรูปใหม่');
+    writable();say('กำลังนำเข้ารูป '+(i+1)+' / '+files.length+'…');
+    const imageId=await space.uploadImage(item.file);if(closed)return;
+    if(pageId!==anchor.pageId)throw Error('เปลี่ยนหน้ากระดาษแล้ว กรุณาแทรกรูปใหม่');
+    const at=positions[i];ensureCanvasHeight(at.y+at.h);
+    images.set(imageId,item.url);item.retained=true;imageVersion++;
+    const o={id:uid(),type:'image',...at,imageId};
+    if(!change(p=>p.objects.push(o)))throw Error('บันทึกตำแหน่งภาพไม่สำเร็จ กรุณาตรวจสถานะการบันทึก');
+    n++;selected=new Set([o.id]);tool='select';activePanel='select';collapsePhoneMore();draw();
+   }
+   say('นำเข้า '+n+' ภาพแล้ว · เก็บในเครื่องและรอซิงก์');
+  }catch(err){say('นำเข้าแล้ว '+n+' / '+files.length+' ภาพ · '+err.message,true);}
+  finally{for(const item of pending)if(!item.retained)URL.revokeObjectURL(item.url);loadingImages--;}
  }
  bind($('#paper-image-file'),'change',e=>{const at=filePlacement||placement();filePlacement=null;insertImages([...e.target.files],at);e.target.value='';});
  bind(svg,'dragover',e=>e.preventDefault());bind(svg,'drop',e=>{e.preventDefault();insertImages([...e.dataTransfer.files],{pageId,...point(e)});});
