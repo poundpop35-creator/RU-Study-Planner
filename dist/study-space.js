@@ -305,6 +305,43 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   async signUp(email,password){if(!client)throw Error('ระบบบัญชียังไม่พร้อม');const {data,error}=await client.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}});if(error)throw error;if(data.session?.user)await switchUser(data.session.user);return !!data.session;},
   async google(){if(!providers.google)throw Error('ยังไม่เปิด Google ใน Supabase Authentication');const {error}=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)throw error;},
   async signOut(){if(dirty||busy)await sync();if(dirty||busy||conflict)throw Error('ยังมีข้อมูลไม่บันทึกใน Supabase กรุณารอให้สำเร็จก่อนออกจากระบบ');const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;await switchUser(null);},
+  // Explicit recovery of only the debt ledger, without overwriting any notes
+  // or unrelated progress. Do not advance the revision of divergent local work.
+  async useCloudDebt(){
+   requireAccount();
+   if(busy||resolving)throw Error('กำลังซิงก์ กรุณาลองอีกครั้ง');
+   const ticket=epoch,startEdit=edit;
+   const guard=()=>{if(disposed||epoch!==ticket||edit!==startEdit)throw Error('ข้อมูลเปลี่ยนระหว่างรับยอด กรุณาลองใหม่');};
+   busy=true;resolving=true;clearTimeout(timer);
+   try{
+    const remote=await fetchRemote(user.id);guard();
+    if(!remote)throw Error('ไม่พบข้อมูลแผนหนี้บน Cloud');
+    const incoming=validateEnvelope(remote.payload,validateState);
+    if(!Object.hasOwn(incoming.progress.debt||{},'debtPrivateSchedule_v1'))throw Error('ไม่พบแผนหนี้บน Cloud');
+    if(!samePaperValue(payload.progress.debt,incoming.progress.debt)){
+     await recoveryBackup({kind:'debt-only',local:clone(payload.progress.debt||{}),remote:clone(incoming.progress.debt),revision:remote.revision});guard();
+    }
+    const next={...payload,progress:{...payload.progress,debt:clone(incoming.progress.debt)}};
+    const equal=samePaperValue(next,incoming);
+    const confirmed=(equal||!dirty&&!conflict)?await workspaceBaseline(incoming,remote.revision).catch(()=>null):null;guard();
+    if(!dirty&&!conflict){
+     // No unsaved local edits: normal authoritative refresh can safely adopt all.
+     payload=incoming;revision=remote.revision;lastSync=remote.updated_at;baseline=confirmed;
+     dirty=false;conflict=false;
+    }else if(equal){
+     payload=next;revision=remote.revision;lastSync=remote.updated_at;baseline=confirmed;dirty=false;conflict=false;
+    }else{
+     // Retain all other local edits and their old revision. Existing rebase
+     // logic will verify them; never force a full workspace overwrite.
+     payload=next;dirty=true;
+    }
+    edit++;rememberNotebook();persist();
+    onProgress(payload.progress);onChange();
+    setStatus(conflict?'รับยอดหนี้จาก Cloud แล้ว · ข้อมูลส่วนอื่นยังต้องตรวจสอบ':dirty?'รับยอดหนี้จาก Cloud แล้ว · งานอื่นรอซิงก์':'รับยอดหนี้จาก Cloud แล้ว',conflict?'conflict':dirty?'pending':'saved');
+   }finally{busy=false;resolving=false;notify();}
+   await sync(true);
+   return {conflict,dirty};
+  },
   async conflictRecovery(){
    if(!user||!conflict)throw Error('ไม่มีข้อมูลชนกัน');
    const ticket=epoch,startEdit=edit,remote=await fetchRemote(user.id);
