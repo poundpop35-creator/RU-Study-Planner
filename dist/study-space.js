@@ -1,10 +1,10 @@
-import {workspaceBaseline,validBaseline,rebaseWorkspace} from './workspace-rebase.js?v=20261208-rebase';
+import {baselineNote,workspaceBaseline,validBaseline,rebaseWorkspace} from './workspace-rebase.js?v=20261209-live';
 import {workspacePatch} from './workspace-patch.js?v=20261208-delta';
 import {snapshotDigest,receiptStore} from './sync-receipt.js?v=20261129-clear-sync';
 import {samePaperValue} from './paper-core.js?v=20261130-region';
 import {createWorkspaceWorker} from './workspace-worker-client.js?v=20261202-notebook-save';
 import {protectsNote} from './course-notebook.js?v=20261130-region';
-import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261202-notebook-save';
+import {createSharedClient,legacyKeys,migrateLegacy} from './shared-space.js?v=20261209-live';
 import {accountClient,lookupAccount,sessionKey} from './notebook-account.js';
 import {createPersonalClient,personalKey} from './personal-client.js?v=20261202-notebook-save';
 import {supabaseConfig as config} from './supabase-config.js?v=20261027c';
@@ -104,6 +104,18 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  function requireAccount(){if(!user)throw Error('กำลังเชื่อมต่อพื้นที่บันทึกใน Supabase กรุณาลองอีกครั้ง');if(!hydrated||locked)throw Error('ยังโหลดข้อมูลบัญชีจาก Supabase ไม่สำเร็จ กรุณาลองเชื่อมต่ออีกครั้ง');}
  function schedule(delay=autoSyncGuard?PAPER_CLOUD_IDLE:3000){clearTimeout(timer);timer=setTimeout(automaticSync,delay);timer?.unref?.();}
  function changed(){requireAccount();edit++;dirty=true;rememberNotebook();persist();setStatus(autoSyncGuard?'เก็บงานในเครื่องแล้ว · ซิงก์เมื่อพัก':'กำลังรอบันทึกใน Supabase…','pending');schedule();return true;}
+ const journaledBases=new Map();
+ const paperBaseKey=id=>workspaceKey(scope)+':live-base:'+id;
+ function rememberPaperBase(note){
+  const hash=baseline?.notes?.[note.id],base=baselineNote(baseline,note.id);
+  if(!hash||!base||journaledBases.get(note.id)===hash)return;
+  journaledBases.set(note.id,hash);
+  localCheckpoint.write(paperBaseKey(note.id),{hash,note:base}).catch(()=>{if(journaledBases.get(note.id)===hash)journaledBases.delete(note.id);});
+ }
+ async function readPaperBase(id,hash){
+  const entry=await localCheckpoint.read(paperBaseKey(id)).catch(()=>null);
+  return entry?.hash===hash?entry.note:null;
+ }
  async function fetchRemote(uid){const {data,error}=await client.from('ru_study_workspaces').select('payload,revision,updated_at').eq('user_id',uid).maybeSingle();if(error)throw error;return data;}
  async function upload(id,blob,uid){const {error}=await client.storage.from('ru-study-notes').upload(uid+'/'+id,blob,{contentType:blob.type,upsert:false});if(error&&!['409','Duplicate'].includes(String(error.statusCode||error.error))&&!/already exists|duplicate/i.test(error.message||''))throw error;}
  async function sync(force=false,automatic=false){
@@ -138,7 +150,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
      if(remote.revision!==revision||staleCache){
       if(dirty){
        const editAtCheck=edit,local=clone(payload);
-       const merged=validBaseline(oldBaseline,revision)?await rebaseWorkspace(oldBaseline,local,incoming,remote.revision).catch(()=>null):null;
+       const merged=validBaseline(oldBaseline,revision)?await rebaseWorkspace(oldBaseline,local,incoming,remote.revision,readPaperBase).catch(()=>null):null;
        if(ticket!==epoch||disposed)return;
        if(edit!==editAtCheck){setStatus('มีงานใหม่ระหว่างตรวจข้อมูล · จะตรวจใหม่อีกครั้ง','pending');return;}
        if(!merged){hydrated=true;conflict=true;clearAttempt();throw {code:'40001'};}
@@ -241,7 +253,12 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
  }
  const api={
   dispose(){work.dispose();statusListeners.clear();disposed=true;clearTimeout(timer);clearInterval(poll);epoch++;subscription?.unsubscribe();removeListeners.forEach(fn=>fn());},
-  info:()=>({scope,user,shared:!!client?.shared,accountEmail:membership.email,linked:!!membership.key,status,phase,lastSync,dirty,busy,conflict,locked,personal:!!client?.personal,providers,ready:!!client,initialized,hydrated,canEdit:!!user&&hydrated&&!locked,localCheckpointPending,recoveryCacheWarning:cacheWarning,cacheWarning:migrationWarning||(client?.access?.().remembered===false?'เครื่องนี้จำลิงก์ส่วนตัวไม่ได้ กรุณาคัดลอกลิงก์ในเมนูข้อมูลไว้ก่อนปิดแอป':cacheWarning)}),
+  info:()=>({scope,user,revision,shared:!!client?.shared,accountEmail:membership.email,linked:!!membership.key,status,phase,lastSync,dirty,busy,conflict,locked,personal:!!client?.personal,providers,ready:!!client,initialized,hydrated,canEdit:!!user&&hydrated&&!locked,localCheckpointPending,recoveryCacheWarning:cacheWarning,cacheWarning:migrationWarning||(client?.access?.().remembered===false?'เครื่องนี้จำลิงก์ส่วนตัวไม่ได้ กรุณาคัดลอกลิงก์ในเมนูข้อมูลไว้ก่อนปิดแอป':cacheWarning)}),
+  async livePaperRoom(noteId){
+   if(!user||!client?.liveTopic||!payload.notebook.notes.some(n=>n.id===noteId))return null;
+   const ticket=epoch,topic=await client.liveTopic(noteId),db=await accountClient(loadScript);
+   return ticket===epoch&&!disposed?{db,topic}:null;
+  },
   access:()=>client?.access?.()||null,
   subscribeStatus(fn){statusListeners.add(fn);return ()=>statusListeners.delete(fn);},
   retryLocalCache(){if(cacheWarning&&!localCheckpointPending)persist();return !cacheWarning;},
@@ -252,7 +269,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
   snapshot:()=>clone(payload),
   requireAccount,
   saveProgress(value){requireAccount();const next=validateState(value);if(JSON.stringify(next)===JSON.stringify(payload.progress))return true;assertCapacity({...payload,progress:next});payload.progress=next;return changed();},
-  saveNotebook(value){requireAccount();const next=validateNotebook(value);if(JSON.stringify(next)===lastNotebookJSON)return true;assertCapacity({...payload,notebook:next});payload.notebook=next;return changed();},
+  saveNotebook(value,editedPaper){requireAccount();if(editedPaper)rememberPaperBase(editedPaper);const next=validateNotebook(value);if(JSON.stringify(next)===lastNotebookJSON)return true;assertCapacity({...payload,notebook:next});payload.notebook=next;return changed();},
   sync,
   async flush(){
    requireAccount();const ticket=epoch,deadline=Date.now()+90000;

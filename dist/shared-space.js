@@ -1,4 +1,4 @@
-import {createPersonalClient,personalKey} from './personal-client.js?v=20261129-local-first';
+import {createPersonalClient,personalKey} from './personal-client.js?v=20261209-live';
 import {freshState,validateState} from './core.js?v=registration-status';
 import {validateEnvelope,referencedImages} from './notebook-core.js?v=20261130-region';
 

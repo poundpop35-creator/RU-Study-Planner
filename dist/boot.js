@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261208-rebase'); }
+try { await import('./app.js?v=20261209-live'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();

@@ -34,6 +34,10 @@ export function createPersonalClient({storage,accountKey,location=globalThis.loc
  }
  return {
   personal:true,access,
+  async liveTopic(noteId){
+   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('ru-paper-live-v1:'+key+':'+noteId));
+   return 'paper-'+Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+  },
   auth:{
    onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}};},
    async getSession(){const r=await request('/open',{method:'POST'});if(r.error)return r;user={id:r.data.id};return {data:{session:{user}}};}
