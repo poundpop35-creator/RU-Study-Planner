@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261209-live'); }
+try { await import('./app.js?v=20261209-debt-recovery'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
