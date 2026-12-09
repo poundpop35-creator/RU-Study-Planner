@@ -335,7 +335,7 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
      // logic will verify them; never force a full workspace overwrite.
      payload=next;dirty=true;
     }
-    edit++;rememberNotebook();persist();
+    edit++;rememberNotebook();const saved=persist();if(!dirty&&saved)clearAttempt();
     onProgress(payload.progress);onChange();
     setStatus(conflict?'รับยอดหนี้จาก Cloud แล้ว · ข้อมูลส่วนอื่นยังต้องตรวจสอบ':dirty?'รับยอดหนี้จาก Cloud แล้ว · งานอื่นรอซิงก์':'รับยอดหนี้จาก Cloud แล้ว',conflict?'conflict':dirty?'pending':'saved');
    }finally{busy=false;resolving=false;notify();}
