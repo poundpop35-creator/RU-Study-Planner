@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {sessionDetails,isCancelledClass,noteCards} from '../dist/notebook-view.js';
+import {newNote,validateNotebook,noteSession} from '../dist/notebook-core.js';
+import {combineCourseNotes,sessionSections,sectionNumber,appendSession} from '../dist/course-notebook.js';
+test('cancelled class persists with its original session number and is not offered replay',()=>{
+ const first=newNote({id:'a',...sessionDetails('POL2301',4),source:'classroom'});
+ const cancelled=newNote({id:'b',...sessionDetails('POL2301',5,true),source:'classroom'});
+ const next=newNote({id:'c',...sessionDetails('POL2301',6),source:'classroom'});
+ const book=validateNotebook({version:1,notes:[first,cancelled,next]});
+ assert.equal(noteSession(book.notes[1]),5);
+ assert.equal(isCancelledClass(book.notes[1]),true);
+ assert.match(noteCards([book.notes[1]],book),/ยกคลาส · ไม่มีการเรียน/);
+ assert.doesNotMatch(noteCards([book.notes[1]],book),/nb-replay-studied/);
+ assert.match(noteCards([first],book),/nb-replay-studied/);
+ const combined=combineCourseNotes(book,'POL2301',['a','b','c']);
+ const master=combined.book.notes.find(n=>n.id===combined.id);
+ const headings=sessionSections(master.paper);
+ assert.deepEqual(headings.map(sectionNumber),[4,5,6]);
+ assert.equal(isCancelledClass(headings[1]),true);
+ const entry=newNote({id:'d',...sessionDetails('POL2301',7,true),source:'classroom'});
+ const appended=appendSession(master.paper,'ครั้งที่ 7 · '+entry.title,entry.id);
+ assert.equal(sectionNumber(sessionSections(appended.paper).at(-1)),7);
+ assert.equal(isCancelledClass(sessionSections(appended.paper).at(-1)),true);
+});
