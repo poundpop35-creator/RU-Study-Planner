@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261210-cancelled-class'); }
+try { await import('./app.js?v=20261210-class-status-red'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
