@@ -78,7 +78,7 @@ function notebookCard(n,book){
   +(linked?'<small>↪ เปิดตำแหน่งในสมุดหลัก · ต้นฉบับเก็บสำรอง</small>':'')
   +(sections.length?'<details><summary>เปิดแต่ละครั้งเรียน</summary>'+sections.map(s=>'<a class="text-link" style="display:block;padding:6px 0" href="#note/'+e(n.id)+'~'+e(s.id)+'">'+e(s.text)+'</a>').join('')+'</details>':'')
   +(linked?'':'<small>แก้ไข '+stamps(n.updatedAt)+' · '+(n.paper?n.paper.pages.length+' หน้า · ':'')+referencedImages({notes:[n]}).length+' รูป</small>')
-  +'<button type="button" class="note-card-edit '+(isCancelledClass(n)?'replay-pending':n.replayStudiedAt?'replay-done':'replay-pending')+'" style="min-height:44px" aria-haspopup="dialog" data-action="nb-replay-studied" data-id="'+n.id+'">'+(isCancelledClass(n)?'⊘ ยกคลาส':n.replayStudiedAt?'☑ ติวย้อนหลังแล้ว · '+studyDateLabel(n.replayStudiedAt):'☐ ยังไม่ติวย้อนหลัง')+'</button>'
+  +'<button type="button" class="note-card-edit '+(isCancelledClass(n)?'replay-cancelled':n.replayStudiedAt?'replay-done':'replay-pending')+'" style="min-height:44px" aria-haspopup="dialog" data-action="nb-replay-studied" data-id="'+n.id+'">'+(isCancelledClass(n)?'⊘ ยกคลาส':n.replayStudiedAt?'☑ ติวย้อนหลังแล้ว · '+studyDateLabel(n.replayStudiedAt):'☐ ยังไม่ติวย้อนหลัง')+'</button>'
   +(protectsNote(book,n)?'':'<button class="note-card-edit" data-action="nb-classify" data-id="'+n.id+'" aria-label="เปลี่ยนประเภท '+e(n.title)+'">แก้วิชา / ครั้งที่</button>')+'</article>';
 }
 export function noteCards(items,book={notes:items}){
