@@ -73,7 +73,7 @@ export function noteCards(items,book={notes:items}){
   const combined=courseBookFor(book,id);
   const openButton=id&&!archived?'<button class="button primary notebook-course-open" data-action="nb-coursebook" data-course="'+e(id)+'">เปิดสมุดรวม →</button>':'';
   const loose=combined&&!archived&&!query&&(!source||source==='classroom')?looseCourseSections(book,id).filter(s=>!notes.some(n=>!isLinkedSource(book,n)&&noteSession(n)>0&&noteSession(n)===sectionNumber(s))):[];
-  const entries=[...notes.map(n=>({session:noteSession(n),html:notebookCard(n,book)})),...loose.map(s=>({session:sectionNumber(s),html:'<article class="note-card note-session-tone-'+((Math.max(1,sectionNumber(s))-1)%6+1)+'"><div class="note-card-top"><span class="badge">'+e(id)+'</span><span class="note-session-badge">'+(sectionNumber(s)?'ครั้งที่ '+sectionNumber(s):'หัวข้อเรียน')+'</span></div><span class="note-origin classroom">จดจากห้องเรียน</span><h2><a class="note-card-link" href="#note/'+e(combined.id)+'~'+e(s.id)+'">'+e(s.text)+'</a></h2><small>เปิดตำแหน่งในสมุดหลัก</small></article>'}))].sort((a,b)=>b.session-a.session);
+  const entries=[...notes.map(n=>({session:noteSession(n),html:notebookCard(n,book)})),...loose.map(s=>({session:sectionNumber(s),html:'<article class="note-card note-session-tone-'+((Math.max(1,sectionNumber(s))-1)%6+1)+'"><div class="note-card-top"><span class="badge">'+e(id)+'</span><span class="note-session-badge">'+(sectionNumber(s)?'ครั้งที่ '+sectionNumber(s):'หัวข้อเรียน')+'</span></div><span class="note-origin classroom">'+(isCancelledClass(s)?'ยกคลาส · ไม่มีการเรียน':'จดจากห้องเรียน')+'</span><h2><a class="note-card-link" href="#note/'+e(combined.id)+'~'+e(s.id)+'">'+e(s.text)+'</a></h2><small>เปิดตำแหน่งในสมุดหลัก</small></article>'}))].sort((a,b)=>b.session-a.session);
   const tone=id?Number(id.slice(-4))%6:0;
   return '<section class="notebook-course-group notebook-course-separated course-tone-'+tone+'" aria-label="'+name+'"><header class="notebook-course-heading"><div class="notebook-course-name"><span class="notebook-course-label">รายวิชา</span><h2>'+name+'</h2></div><div class="notebook-course-tools"><span class="notebook-course-count">'+entries.length+' โน้ต</span>'+openButton+'</div></header>'+(entries.length?'<div class="notebook-grid">'+entries.map(v=>v.html).join('')+'</div>':'<p class="notebook-course-empty">เปิดสมุดรวมเพื่อดูเนื้อหาวิชานี้</p>')+'</section>';
  }).join('');
@@ -170,7 +170,6 @@ export async function notebookAction(action,data,space,progress,render,toast){
    const latest=structuredClone(space.notebook()),target=latest.notes.find(item=>item.id===n.id);
    if(!target)throw Error('ไม่พบโน้ตนี้แล้ว');
    Object.assign(target,details,{updatedAt:new Date().toISOString()});
-   if(isCancelledClass(target))delete target.replayStudiedAt;
    space.saveNotebook(latest);render(true);await space.flush();toast('บันทึกประเภทและวิชาแล้ว');return;
   }
   if(action==='nb-new'||action==='nb-from-lesson'){const l=lessons.find(x=>x.id===data.lesson);const chosenCourse=courses.some(c=>c.id===data.course)?data.course:course;const details=await noteDetails(l?.course||chosenCourse,l?'prep':data.source||source||'classroom',null,progress,book);
