@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261209-debt-recovery'); }
+try { await import('./app.js?v=20261210-cancelled-class'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
