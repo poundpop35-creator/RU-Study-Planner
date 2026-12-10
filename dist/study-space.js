@@ -295,8 +295,9 @@ export function createStudySpace({storage,progress,onProgress=()=>{},onChange=()
     if(!client.personal)try{const r=await settingsFetcher(config.url+'/auth/v1/settings',{headers:{apikey:config.publishableKey}});if(r.ok)providers=(await r.json()).external||{};}catch{}
 
     listen(globalThis.window,'online',automaticSync);listen(globalThis.window,'focus',automaticSync);
-    listen(globalThis.document,'visibilitychange',()=>{if(document.visibilityState==='visible'&&!autoSyncGuard)automaticSync();});
-    listen(globalThis.window,'beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
+    listen(globalThis.document,'visibilitychange',()=>{if(document.visibilityState==='visible'&&!autoSyncGuard)automaticSync();else if(document.visibilityState==='hidden'&&!autoSyncGuard&&dirty)void sync(true);});
+    listen(globalThis.window,'pagehide',()=>{if(dirty&&!autoSyncGuard)void sync(true);});
+    listen(globalThis.window,'beforeunload',event=>{if(dirty||localCheckpointPending){if(!autoSyncGuard&&dirty)void sync(true);event.preventDefault();event.returnValue='';}});
     poll=setInterval(()=>{if(!autoSyncGuard&&!dirty&&(!globalThis.document||document.visibilityState!=='hidden'))automaticSync();},15000);poll?.unref?.();
    }catch(err){setStatus(message(err),'error');}
    finally{initialized=true;notify();onChange();}
