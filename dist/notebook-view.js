@@ -113,18 +113,17 @@ export function sessionDetails(id,session,cancelled=false){
 async function noteDetails(chosenCourse,chosenSource,note,progress,book){
  const d=document.createElement('dialog');d.className='paper-sheet-dialog';
  const initial=courses.find(c=>c.id===chosenCourse),enrolled=!initial||isEnrolled(progress,initial);
- d.innerHTML=`<form method="dialog"><h2>${note?'แก้ไขรายละเอียดโน้ต':'สร้างโน้ต'}</h2><label>แสดงวิชา<select name="group"><option value="yes">ลงทะเบียนแล้ว</option><option value="no">ยังไม่ลงทะเบียน</option></select></label><label>วิชา<select required name="course"></select></label><label>ครั้งที่เรียน<input name="session" type="number" required min="1" max="999" step="1" inputmode="numeric"></label><output aria-live="polite"></output><label>ประเภทโน้ต<select name="source">${sourceChoices(chosenSource)}</select></label><label>สถานะคาบเรียน<select name="classStatus"><option value="normal">เรียนตามปกติ</option><option value="cancelled">ยกคลาส (นับครั้งเรียนต่อ)</option></select></label><div class="paper-dialog-actions"><button value="save">${note?'บันทึก':'สร้างโน้ต'}</button><button value="cancel" formnovalidate>ยกเลิก</button></div></form>`;
+ d.innerHTML=`<form method="dialog"><h2>${note?'แก้ไขรายละเอียดโน้ต':'สร้างโน้ต'}</h2><label>แสดงวิชา<select name="group"><option value="yes">ลงทะเบียนแล้ว</option><option value="no">ยังไม่ลงทะเบียน</option></select></label><label>วิชา<select required name="course"></select></label><label>ครั้งที่เรียน<input name="session" type="number" required min="1" max="999" step="1" inputmode="numeric"></label><output aria-live="polite"></output><label>ประเภทโน้ต<select name="source">${sourceChoices(chosenSource)}</select></label><div class="paper-dialog-actions"><button value="save">${note?'บันทึก':'สร้างโน้ต'}</button><button value="cancel" formnovalidate>ยกเลิก</button></div></form>`;
  const form=d.querySelector('form'),f=form.elements,preview=d.querySelector('output');
- f.group.value=enrolled?'yes':'no';f.classStatus.value=isCancelledClass(note)?'cancelled':'normal';
- function statusChanged(){f.classStatus.disabled=f.source.value!=='classroom';showTitle();}
- function showTitle(){preview.textContent=sessionDetails(f.course.value,Number(f.session.value),f.source.value==='classroom'&&f.classStatus.value==='cancelled')?.title||'';}
+ f.group.value=enrolled?'yes':'no';
+ function showTitle(){preview.textContent=sessionDetails(f.course.value,Number(f.session.value),f.source.value==='classroom'&&isCancelledClass(note))?.title||'';}
  function suggest(){const combined=courseBookFor(book,f.course.value);f.session.value=note?.session||Math.min(999,1+Math.max(0,...book.notes.filter(n=>n.course===f.course.value&&!isCourseNotebook(n)).map(noteSession),...sessionSections(combined?.paper).map(sectionNumber)));showTitle();}
  function list(preselect){const choices=noteCourseChoices(progress,f.group.value==='yes');
  f.course.innerHTML='<option value="">เลือกวิชา</option>'+choices.map(c=>`<option value="${e(c.id)}">${e(c.id)} · ${e(c.title)}</option>`).join('');
  f.course.value=choices.some(c=>c.id===preselect)?preselect:'';suggest();}
- list(chosenCourse);f.group.onchange=()=>list('');f.course.onchange=suggest;f.session.oninput=showTitle;f.classStatus.onchange=showTitle;f.source.onchange=statusChanged;statusChanged();
+ list(chosenCourse);f.group.onchange=()=>list('');f.course.onchange=suggest;f.session.oninput=showTitle;f.source.onchange=showTitle;showTitle();
  document.body.append(d);const closed=new Promise(resolve=>d.onclose=resolve);d.showModal();await closed;
- const details=sessionDetails(f.course.value,Number(f.session.value),f.source.value==='classroom'&&f.classStatus.value==='cancelled');d.remove();
+ const details=sessionDetails(f.course.value,Number(f.session.value),f.source.value==='classroom'&&isCancelledClass(note));d.remove();
  return d.returnValue==='save'&&details?{...details,source:f.source.value}:null;
 }
 export async function notebookAction(action,data,space,progress,render,toast){
