@@ -1,3 +1,4 @@
+import {checkpointActivePaper,completeActivePaperExit} from './paper-editor.js?v=20261210-save-on-exit';
 import {scrollQuestion,cancelQuestionScroll} from './quiz-scroll.js?v=20261126-shared';
 import {pol2106Tutorial} from './pol2106-tutorial.js';
 import {examReader,mountExamReader} from './exam-reader.js?v=20261201-retry';
@@ -12,8 +13,8 @@ import {documentsPage} from './documents-view.js?v=20261027c';
 import {examEvidenceTable,examEvidenceCard,readingExamFormats,registrationExam} from './exam-evidence.js?v=20261113b';
 import {sections,sectionFor,sectionTabs} from './navigation.js';
 import {prepNotice,classroomPage} from './study-sections.js?v=20261125-auto-coursebooks';
-import {createStudySpace} from './study-space.js?v=20261209-debt-recovery';
-import {notebookPage,notePage,mountEditor,refreshPaper,destroyEditor,notebookAction,notebookSearch,notebookFilter,importNotebook} from './notebook-view.js?v=20261210-class-status-red';
+import {createStudySpace} from './study-space.js?v=20261210-save-on-exit';
+import {notebookPage,notePage,mountEditor,refreshPaper,destroyEditor,notebookAction,notebookSearch,notebookFilter,importNotebook} from './notebook-view.js?v=20261210-save-on-exit';
 import {accountPage,accountAction} from './account-view.js?v=20261209-debt-recovery';
 import {courseResources,resourcesPage} from './resources-view.js?v=20261027c';
 import {calendarPage,calendarAction,calendarCourse,calendarDownload,lectureInfo} from './calendar-view.js?v=balanced-friday-replays-20261120';
@@ -235,7 +236,38 @@ function render(keepScroll=false){
  if(keepScroll)window.scrollTo(0,oldY);else window.scrollTo(0,0);
  readProgress();
 }
-function navigate(){cancelQuestionScroll();const raw=location.hash.startsWith('#space=')?'home':location.hash.slice(1)||'home';const [view,id]=raw.split('/');if(view!=='review')sessionReviewed=0;currentView=['prep','exams'].includes(view)?'practice':view;currentId=['prep','exams'].includes(view)?'':id||'';reviewQueue=null;if(currentView==='lesson'&&lessonById(currentId)&&studySpace.info().canEdit){state.lastLesson=currentId;save();}render();main.classList.remove('page-enter');void main.offsetWidth;main.classList.add('page-enter');main.focus({preventScroll:true});}
+let renderedHash=null,leaving=false;
+function showExitSaving(){
+ const d=document.createElement('dialog');d.className='exit-save-dialog';d.setAttribute('aria-label','กำลังบันทึกก่อนออก');
+ d.innerHTML='<h2>กำลังบันทึกก่อนออก…</h2><p role="status" aria-live="polite">กำลังซิงก์ข้อมูลล่าสุดกับ Cloud</p>';
+ d.addEventListener('cancel',event=>event.preventDefault());document.body.append(d);d.showModal();return ()=>{d.close();d.remove();};
+}
+function navigate(){
+ if(leaving)return;
+ const previous=renderedHash,requested=location.hash;
+ if(previous===null||requested===previous||!globalThis.window?.history?.replaceState){applyNavigation();return;}
+ const stay=()=>{window.history.replaceState(window.history.state,'',previous||location.pathname+location.search);};
+ try{
+  if(currentView==='note'&&!checkpointActivePaper()){stay();toast('ยังออกไม่ได้ · กรุณาบันทึกงานที่ค้างให้สำเร็จ');return;}
+ }catch(err){stay();toast(err.message||'ยังเก็บงานก่อนออกไม่ได้');return;}
+ const info=studySpace.info();
+ if(!info.dirty&&!info.localCheckpointPending&&completeActivePaperExit()){applyNavigation();return;}
+ if(!info.canEdit){stay();toast('ยังบันทึกไม่ได้ กรุณาตรวจการเชื่อมต่อ');return;}
+ leaving=true;
+ let close=()=>{};
+ void (async()=>{
+  try{
+   close=showExitSaving();
+   await studySpace.flush();
+   const done=studySpace.info();
+   if(done.dirty||done.conflict||done.locked||!completeActivePaperExit())throw Error('ยังมีงานค้าง กรุณาซิงก์อีกครั้ง');
+   close();close=()=>{};leaving=false;
+   if(location.hash!==previous)applyNavigation();
+  }catch(err){stay();toast('ยังไม่ออกจากหน้านี้ · '+(err.message||'บันทึกไม่สำเร็จ'));}
+  finally{close();leaving=false;}
+ })();
+}
+function applyNavigation(){renderedHash=location.hash;cancelQuestionScroll();const raw=location.hash.startsWith('#space=')?'home':location.hash.slice(1)||'home';const [view,id]=raw.split('/');if(view!=='review')sessionReviewed=0;currentView=['prep','exams'].includes(view)?'practice':view;currentId=['prep','exams'].includes(view)?'':id||'';reviewQueue=null;if(currentView==='lesson'&&lessonById(currentId)&&studySpace.info().canEdit){state.lastLesson=currentId;save();}render();main.classList.remove('page-enter');void main.offsetWidth;main.classList.add('page-enter');main.focus({preventScroll:true});}
 function download(name,content,type){const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function exportAll(){download(`ru-study-backup-${today()}.json`,JSON.stringify(state,null,2),'application/json');toast('ส่งออกไฟล์สำรองแล้ว');}
 function exportPlan(){const rows=[['ภาค','รหัส','รายวิชา','หน่วยกิต','หมวด','ภาระประมาณ','วันสอบ','คาบ','สถานะลงทะเบียน','ผลสอบที่บันทึกเอง','เหตุผลลำดับเรียน'],...planSummary(state).termRows.flatMap(t=>t.courses.map(c=>[t.name,c.id,c.title,3,categories[c.category],c.load,c.exam?thaiDate(c.exam):'รอประกาศ',c.slot||'',isEnrolled(state,c)?'ลงแล้ว':'รอตามแผน',state.grades[c.id]||'',c.reason]))];const csv='﻿'+rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');download('ru-study-plan-all-terms.csv',csv,'text/csv;charset=utf-8');}
