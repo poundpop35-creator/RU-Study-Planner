@@ -11,7 +11,8 @@ test('cancelled class persists with its original session number and can be resto
  assert.equal(noteSession(book.notes[1]),5);
  assert.equal(isCancelledClass(book.notes[1]),true);
  assert.match(noteCards([book.notes[1]],book),/ยกคลาส · ไม่มีการเรียน/);
- assert.match(noteCards([book.notes[1]],book),/nb-replay-studied[^>]*>⊘ ยกคลาส/);
+ assert.match(noteCards([book.notes[1]],book),/replay-cancelled[^>]*>⊘ ยกคลาส/);
+ assert.doesNotMatch(noteCards([book.notes[1]],book),/replay-done/);
  assert.match(noteCards([first],book),/nb-replay-studied/);
  const combined=combineCourseNotes(book,'POL2301',['a','b','c']);
  const master=combined.book.notes.find(n=>n.id===combined.id);
