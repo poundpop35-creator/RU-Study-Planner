@@ -1,4 +1,4 @@
-try { await import('./app.js?v=20261210-class-status-red'); }
+try { await import('./app.js?v=20261210-save-on-exit'); }
 catch {
  const main=document.querySelector('#main');
  main.replaceChildren();
