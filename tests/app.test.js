@@ -17,7 +17,7 @@ const element=()=>({dataset:{},innerHTML:'',textContent:'',value:'',hidden:false
 function get(selector){if(!elements.has(selector))elements.set(selector,element());return elements.get(selector);}
 globalThis.document={querySelector:get,getElementById:id=>get('#'+id),addEventListener:(type,fn)=>listeners[type]=fn,body:element(),documentElement:{dataset:{}},createElement:tag=>{
  if(tag!=='dialog')return element();
- const f={group:{},course:{},session:{},source:{value:'classroom'}};
+ const f={group:{},course:{},session:{},source:{value:'classroom'},classStatus:{value:'normal'}};
  const d={...element(),querySelector:k=>k==='form'?{elements:f}:{},showModal(){this.returnValue='save';this.onclose();}};
  return d;
 },title:''};
