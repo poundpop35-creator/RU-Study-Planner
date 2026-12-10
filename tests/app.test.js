@@ -11,14 +11,15 @@ import {cloudFixture,personalFetcher} from './cloud-fixture.js';
 const fixture=cloudFixture();
 globalThis.supabase={createClient:()=>fixture.client};
 let allowCloud;const cloudReady=new Promise(resolve=>allowCloud=resolve),fetchPersonal=personalFetcher(fixture);
-globalThis.fetch=async(url,options)=>{if(String(url).endsWith('/personal-study/open'))await cloudReady;return fetchPersonal(url,options);};
+let saveGate=null,failSave=false,exitDialog=null;
+globalThis.fetch=async(url,options)=>{if(String(url).endsWith('/personal-study/open'))await cloudReady;if(String(url).endsWith('/personal-study/workspace')&&options?.method==='POST'){if(saveGate)await saveGate;if(failSave)return new Response(JSON.stringify({error:'test offline'}),{status:503});}return fetchPersonal(url,options);};
 const memory=new Map(),elements=new Map(),listeners={};
 const element=()=>({dataset:{},innerHTML:'',textContent:'',value:'',hidden:false,files:[],classList:{add(){},remove(){},contains(){return false}},focus(){},scrollIntoView(){},append(){},remove(){},click(){}});
 function get(selector){if(!elements.has(selector))elements.set(selector,element());return elements.get(selector);}
 globalThis.document={querySelector:get,getElementById:id=>get('#'+id),addEventListener:(type,fn)=>listeners[type]=fn,body:element(),documentElement:{dataset:{}},createElement:tag=>{
  if(tag!=='dialog')return element();
  const f={group:{},course:{},session:{},source:{value:'classroom'},classStatus:{value:'normal'}};
- const d={...element(),querySelector:k=>k==='form'?{elements:f}:{},showModal(){this.returnValue='save';this.onclose();}};
+ const d={...element(),querySelector:k=>k==='form'?{elements:f}:{},setAttribute(){},addEventListener(){},close(){this.open=false;},showModal(){if(this.className==='exit-save-dialog'){this.open=true;exitDialog=this;return;}this.returnValue='save';this.onclose();}};
  return d;
 },title:''};
 globalThis.location={hash:'#home'};
@@ -320,4 +321,30 @@ test('home offers direct practice and a blank note without a setup dialog',()=>{
  navigate('#home');assert.match(html(),/class="start-actions"[\s\S]*?href="#practice"/);
  assert.match(html(),/data-action="nb-new" data-source="general"/);
  navigate('#practice');assert.ok(html().includes('exam-timeline'));assert.ok(!html().includes('mock-q'));
+});
+
+test('leaving a dirty page waits for cloud save; failed save retains the current route',async()=>{
+ const until=async predicate=>{for(let i=0;i<200;i++){if(predicate())return;await new Promise(r=>setTimeout(r,10));}assert.fail('save-before-exit condition timed out');};
+ navigate('#lesson/POL1101-1');
+ window.history={state:null,replaceState(_state,_unused,hash){location.hash=hash;}};
+ let release;
+ try{
+  saveGate=new Promise(r=>release=r);
+  listeners.input({target:{id:'lesson-note',dataset:{lesson:'POL1101-1'},value:'save before exit'}});
+  navigate('#notes');
+  assert.equal(exitDialog?.open,true);
+  assert.equal(document.documentElement.dataset.view,'lesson');
+  release();saveGate=null;
+  await until(()=>document.documentElement.dataset.view==='notes');
+  assert.equal(exitDialog.open,false);
+  assert.equal(fixture.rows.get(fixture.owner.id).payload.progress.notes['POL1101-1'],'save before exit');
+  navigate('#lesson/POL1101-1');
+  failSave=true;
+  listeners.input({target:{id:'lesson-note',dataset:{lesson:'POL1101-1'},value:'keep on failure'}});
+  navigate('#notes');
+  await until(()=>location.hash==='#lesson/POL1101-1'&&!exitDialog.open);
+  assert.equal(document.documentElement.dataset.view,'lesson');
+  assert.equal(saved().notes['POL1101-1'],'keep on failure');
+  assert.equal(fixture.rows.get(fixture.owner.id).payload.progress.notes['POL1101-1'],'save before exit');
+ }finally{release?.();saveGate=null;failSave=false;delete window.history;}
 });

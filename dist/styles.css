@@ -1081,3 +1081,10 @@ html[data-view=debt] .top-stats{display:none}
 .notebook-course-separated .notebook-course-open{background:var(--course-accent);border-color:var(--course-accent);color:#fff;white-space:nowrap;min-height:44px}
 .notebook-course-empty{padding:12px;color:#64748b}
 @media(max-width:600px){.notebook-course-separated>.notebook-course-heading{padding:12px;gap:8px}.notebook-course-tools{width:100%;justify-content:space-between}.notebook-course-separated .notebook-course-open{flex:1}}
+
+/* Compact notebook card actions; do not alter other app buttons. */
+.note-card .note-card-edit{min-height:28px;padding:3px 8px;margin-top:5px;font-size:12px;line-height:1.35;max-width:100%;width:auto;align-self:flex-start;white-space:normal}
+.note-origin.cancelled{color:#991b1b;background:#fee2e2;border-color:#fca5a5}
+.exit-save-dialog{border:1px solid #cbd5e1;border-radius:16px;padding:22px;width:min(90vw,360px);color:#172033;background:white;text-align:center;box-shadow:0 12px 50px #0f172a33}
+.exit-save-dialog::backdrop{background:#0f172a66}
+.exit-save-dialog h2{font-size:18px;margin:0 0 10px}.exit-save-dialog p{font-size:14px;margin:0;line-height:1.6}

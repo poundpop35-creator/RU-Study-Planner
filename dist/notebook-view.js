@@ -2,7 +2,7 @@ import {sessionView} from './session-view.js';
 import {scrollQuestion} from './quiz-scroll.js?v=20261126-shared';
 import {planRestore,confirmRestore} from './notebook-backup.js?v=20261130-region';
 import {paperPage} from './paper-view.js?v=20261208-image-layout';
-import {mountPaper,refreshPaper as refreshPaperEditor} from './paper-editor.js?v=20261209-live';
+import {mountPaper,refreshPaper as refreshPaperEditor} from './paper-editor.js?v=20261210-save-on-exit';
 import {openLegacy} from './paper-legacy.js?v=20261130-region';
 export function refreshPaper(space,route){try{const r=resolveCourseRoute(space.notebook(),route);if(!r)return false;const view=sessionView(space,r);return refreshPaperEditor(view.space,view.id);}catch{return false;}}
 import {confirmNoteDelete} from './note-delete-dialog.js?v=20261118-edit2';
@@ -73,12 +73,12 @@ function notebookCard(n,book){
   +(n.course?'<span class="badge">'+e(n.course)+'</span>':'')
   +(isCourseNotebook(n)?'<span class="note-session-badge">สมุดรวมทั้งวิชา</span>':session?'<span class="note-session-badge">ครั้งที่ '+session+'</span>':'<span class="note-session-badge is-unassigned">ยังไม่ระบุครั้ง</span>')
   +(n.pinned?'<span>★ ปักหมุด</span>':'')
-  +'</div><span class="note-origin '+noteSource(n)+'">'+(isCancelledClass(n)?'ยกคลาส · ไม่มีการเรียน':NOTE_SOURCES[noteSource(n)])+'</span>'
+  +'</div><span class="note-origin '+(isCancelledClass(n)?'cancelled':noteSource(n))+'">'+(isCancelledClass(n)?'ยกคลาส · ไม่มีการเรียน':NOTE_SOURCES[noteSource(n)])+'</span>'
   +'<h2><a class="note-card-link" title="'+e(n.title)+'" href="#note/'+n.id+'">'+e(n.title)+'</a></h2>'
   +(linked?'<small>↪ เปิดตำแหน่งในสมุดหลัก · ต้นฉบับเก็บสำรอง</small>':'')
   +(sections.length?'<details><summary>เปิดแต่ละครั้งเรียน</summary>'+sections.map(s=>'<a class="text-link" style="display:block;padding:6px 0" href="#note/'+e(n.id)+'~'+e(s.id)+'">'+e(s.text)+'</a>').join('')+'</details>':'')
   +(linked?'':'<small>แก้ไข '+stamps(n.updatedAt)+' · '+(n.paper?n.paper.pages.length+' หน้า · ':'')+referencedImages({notes:[n]}).length+' รูป</small>')
-  +'<button type="button" class="note-card-edit '+(isCancelledClass(n)?'replay-cancelled':n.replayStudiedAt?'replay-done':'replay-pending')+'" style="min-height:44px" aria-haspopup="dialog" data-action="nb-replay-studied" data-id="'+n.id+'">'+(isCancelledClass(n)?'⊘ ยกคลาส':n.replayStudiedAt?'☑ ติวย้อนหลังแล้ว · '+studyDateLabel(n.replayStudiedAt):'☐ ยังไม่ติวย้อนหลัง')+'</button>'
+  +'<button type="button" class="note-card-edit '+(isCancelledClass(n)?'replay-cancelled':n.replayStudiedAt?'replay-done':'replay-pending')+'" aria-haspopup="dialog" data-action="nb-replay-studied" data-id="'+n.id+'">'+(isCancelledClass(n)?'⊘ ยกคลาส':n.replayStudiedAt?'☑ ติวย้อนหลังแล้ว · '+studyDateLabel(n.replayStudiedAt):'☐ ยังไม่ติวย้อนหลัง')+'</button>'
   +(protectsNote(book,n)?'':'<button class="note-card-edit" data-action="nb-classify" data-id="'+n.id+'" aria-label="เปลี่ยนประเภท '+e(n.title)+'">แก้วิชา / ครั้งที่</button>')+'</article>';
 }
 export function noteCards(items,book={notes:items}){
@@ -94,7 +94,7 @@ export function noteCards(items,book={notes:items}){
   const combined=courseBookFor(book,id);
   const openButton=id&&!archived?'<button class="button primary notebook-course-open" data-action="nb-coursebook" data-course="'+e(id)+'">เปิดสมุดรวม →</button>':'';
   const loose=combined&&!archived&&!query&&(!source||source==='classroom')?looseCourseSections(book,id).filter(s=>!notes.some(n=>!isLinkedSource(book,n)&&noteSession(n)>0&&noteSession(n)===sectionNumber(s))):[];
-  const entries=[...notes.map(n=>({session:noteSession(n),html:notebookCard(n,book)})),...loose.map(s=>({session:sectionNumber(s),html:'<article class="note-card note-session-tone-'+((Math.max(1,sectionNumber(s))-1)%6+1)+'"><div class="note-card-top"><span class="badge">'+e(id)+'</span><span class="note-session-badge">'+(sectionNumber(s)?'ครั้งที่ '+sectionNumber(s):'หัวข้อเรียน')+'</span></div><span class="note-origin classroom">'+(isCancelledClass(s)?'ยกคลาส · ไม่มีการเรียน':'จดจากห้องเรียน')+'</span><h2><a class="note-card-link" href="#note/'+e(combined.id)+'~'+e(s.id)+'">'+e(s.text)+'</a></h2><small>เปิดตำแหน่งในสมุดหลัก</small></article>'}))].sort((a,b)=>b.session-a.session);
+  const entries=[...notes.map(n=>({session:noteSession(n),html:notebookCard(n,book)})),...loose.map(s=>({session:sectionNumber(s),html:'<article class="note-card note-session-tone-'+((Math.max(1,sectionNumber(s))-1)%6+1)+'"><div class="note-card-top"><span class="badge">'+e(id)+'</span><span class="note-session-badge">'+(sectionNumber(s)?'ครั้งที่ '+sectionNumber(s):'หัวข้อเรียน')+'</span></div><span class="note-origin '+(isCancelledClass(s)?'cancelled':'classroom')+'">'+(isCancelledClass(s)?'ยกคลาส · ไม่มีการเรียน':'จดจากห้องเรียน')+'</span><h2><a class="note-card-link" href="#note/'+e(combined.id)+'~'+e(s.id)+'">'+e(s.text)+'</a></h2><small>เปิดตำแหน่งในสมุดหลัก</small></article>'}))].sort((a,b)=>b.session-a.session);
   const tone=id?Number(id.slice(-4))%6:0;
   return '<section class="notebook-course-group notebook-course-separated course-tone-'+tone+'" aria-label="'+name+'"><header class="notebook-course-heading"><div class="notebook-course-name"><span class="notebook-course-label">รายวิชา</span><h2>'+name+'</h2></div><div class="notebook-course-tools"><span class="notebook-course-count">'+entries.length+' โน้ต</span>'+openButton+'</div></header>'+(entries.length?'<div class="notebook-grid">'+entries.map(v=>v.html).join('')+'</div>':'<p class="notebook-course-empty">เปิดสมุดรวมเพื่อดูเนื้อหาวิชานี้</p>')+'</section>';
  }).join('');

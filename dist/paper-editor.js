@@ -31,6 +31,8 @@ import {tableWithCells,tableGrid,tableStyle} from './paper-table.js?v=20261121-p
 import {isCourseNotebook,sessionSections,appendSession,contentBottom,assertLinkedHeadings,protectsNote} from './course-notebook.js?v=20261130-region';
 let active=null,objectClipboard=null;
 const objectMime='application/x-ru-notebook-selection';
+export function checkpointActivePaper(){return active?.checkpointExit()??true;}
+export function completeActivePaperExit(){return active?.completeExit()??true;}
 export function refreshPaper(space,id){return active?.id===id?active.refresh(space):false;}
 export function mountPaper(space,id,{onLegacy=()=>{},startInk=false,startSection=''}={}){
  const root=document.querySelector('.paper-app');if(!root)return ()=>{};
@@ -2742,9 +2744,27 @@ bind(rich,'keyup',()=>{
    if(dx||dy)change(p=>p.objects.forEach(o=>{if(selected.has(o.id)){o.x+=dx;o.y+=dy;}}));
   }
  });
- bind(document,'visibilitychange',()=>{if(document.visibilityState==='hidden'&&!gesture)flushInk();});
- bind(window,'pagehide',()=>{if(!gesture)flushInk();});
- bind(window,'beforeunload',e=>{if(!gesture)flushInk();if(unsaved||pendingEdits()||editing||gesture?.kind==='stroke'||loadingImages){e.preventDefault();e.returnValue='';}});
+ // Finish pending text and ink while the editor is still mounted.
+ function checkpointExit(){
+  if(closed)return true;
+  if(gesture||loadingImages||composingScribble||moveRecoveryBlocked){say('ยังมีงานกำลังดำเนินการ กรุณาทำให้เสร็จก่อนออก',true);return false;}
+  finishText();
+  if(editing)return false;
+  const ok=flushInk();
+  if(unsaved&&!persist(unsaved))return false;
+  return ok||(!unsaved&&inkStorageFailed);
+ }
+ function completeExit(){
+  if(gesture||editing||loadingImages||composingScribble||unsaved||moveRecoveryBlocked)return false;
+  if(pendingEdits()&&inkStorageFailed&&!space.info().dirty&&!space.info().conflict&&samePaperValue(model,storedBase)&&ink.entries.every(e=>model.pages.some(p=>p.id===e.pageId&&p.objects.some(o=>o.id===e.stroke.id)))){
+   clearLocalEdits();inkStorageFailed=false;pendingInkLayer.replaceChildren();syncLocalStatus();
+  }
+  return !pendingEdits();
+ }
+ function exitBestEffort(){try{const ready=checkpointExit();if(ready&&space.info().dirty)void space.sync(true);return ready;}catch{return false;}}
+ bind(document,'visibilitychange',()=>{if(document.visibilityState==='hidden')exitBestEffort();});
+ bind(window,'pagehide',exitBestEffort);
+ bind(window,'beforeunload',e=>{const ready=exitBestEffort();if(!ready||unsaved||pendingEdits()||editing||gesture||loadingImages||space.info().dirty||space.info().localCheckpointPending){e.preventDefault();e.returnValue='';}});
  const ro=new ResizeObserver(()=>sizing());ro.observe(viewport);
  function refreshCourseButton(){
   const button=$('[data-paper="course-materials"]');
@@ -2764,6 +2784,6 @@ bind(rich,'keyup',()=>{
  try{const raw=localStorage.getItem(draftKey);if(raw){const draft=JSON.parse(raw);unsaved=draft.paper;draftBase=validatePaper(draft.base);draftReason=draft.reason||'มีงานค้างจากครั้งก่อน';say(draftReason,true);}}catch{}
  if(moves.records.length){try{const recovered=applyPositionJournal(unsaved||model,moves.records);const next=recovered.version===2?{...recovered,pages:recovered.pages.map(p=>({...p,height:Math.max(pageHeight(p),continuousContentHeight(p))}))}:recovered;if(unsaved)unsaved=next;else model=next;}catch(err){moveRecoveryBlocked=true;unsaved??=copy(model);draftBase??=storedBase;draftReason=err.message;say(draftReason,true);}}
  if(moves.error){moveRecoveryBlocked=true;draftReason=moves.error;unsaved??=copy(model);draftBase??=storedBase;say(draftReason,true);}
- syncLocalStatus();document.body.classList.add('paper-mode');active={id,refresh};syncPenWidthControls();setPagesOpen(root.classList.contains('pages-open'));sizing();draw();showTextRibbon();thumbs();if(startSection&&sectionSelect){const section=sessionSections(model).find(o=>o.id===startSection);if(section){sectionSelect.value=section.id;viewport.scrollTop=Math.max(0,(section.y-24)*scale);viewport.scrollLeft=0;}}if(ink.entries.length){for(const item of ink.entries)if(item.pageId===pageId)pendingInkLayer.insertAdjacentHTML('beforeend',objectSVG(item.stroke,images));syncLocalStatus();if(!unsaved)scheduleInk();}if(moves.records.length&&!unsaved){syncLocalStatus();scheduleInk();}if(ink.recoveryError){draftReason=ink.recoveryError;unsaved??=copy(model);draftBase??=copy(model);say(draftReason,true);}if(conversionWarning)say(conversionWarning,true);
+ syncLocalStatus();document.body.classList.add('paper-mode');active={id,refresh,checkpointExit,completeExit};syncPenWidthControls();setPagesOpen(root.classList.contains('pages-open'));sizing();draw();showTextRibbon();thumbs();if(startSection&&sectionSelect){const section=sessionSections(model).find(o=>o.id===startSection);if(section){sectionSelect.value=section.id;viewport.scrollTop=Math.max(0,(section.y-24)*scale);viewport.scrollLeft=0;}}if(ink.entries.length){for(const item of ink.entries)if(item.pageId===pageId)pendingInkLayer.insertAdjacentHTML('beforeend',objectSVG(item.stroke,images));syncLocalStatus();if(!unsaved)scheduleInk();}if(moves.records.length&&!unsaved){syncLocalStatus();scheduleInk();}if(ink.recoveryError){draftReason=ink.recoveryError;unsaved??=copy(model);draftBase??=copy(model);say(draftReason,true);}if(conversionWarning)say(conversionWarning,true);
  return ()=>{stopEdgeScroll();navigationTouches.clear();finishText();gesture=null;flushInk();livePaper.close();releaseSyncGuard?.();unsubscribeStatus?.();clearTimeout(inkTimer);tableUI.close();closed=true;cancelAnimationFrame(raf);events.forEach(fn=>fn());ro.disconnect();selectionResize.disconnect();for(const url of images.values())URL.revokeObjectURL(url);document.body.classList.remove('paper-mode');if(active?.id===id)active=null;};
 }
