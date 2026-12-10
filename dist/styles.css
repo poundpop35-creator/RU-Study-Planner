@@ -1038,6 +1038,7 @@ html[data-view=debt] .top-stats{display:none}
 .reader-navigation{margin-top:18px}.reader-review{margin-top:14px}.reader-review p:first-child{margin-bottom:10px}.reader-review #notice:empty{display:none}
 
 .note-card-edit.replay-done,.note-card-edit.replay-done:hover{background:#dcfce7;color:#166534;border:1px solid #86efac;font-weight:750}
+.note-card-edit.replay-cancelled,.note-card-edit.replay-cancelled:hover{background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;font-weight:750}
 .note-card-edit.replay-pending,.note-card-edit.replay-pending:hover{background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-weight:750}
 
 

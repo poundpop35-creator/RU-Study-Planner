@@ -36,14 +36,35 @@ export function setReplayDate(note,day,today=bangkokDay()){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(+parsed)||parsed.toISOString().slice(0,10)!==day||day>today)throw Error('เลือกวันที่ติวจริง ไม่เกินวันนี้');
  note.replayStudiedAt=day;
 }
-async function chooseReplayDate(note){
- const d=document.createElement('dialog');d.className='paper-sheet-dialog';d.setAttribute('aria-label','วันที่ติวย้อนหลัง');
- d.innerHTML=`<form method="dialog"><h2>ติวย้อนหลังวันไหน?</h2><p>${e(note.title)}</p><label>วันที่ติวจริง<input name="day" type="date" required value="${bangkokDay(note.replayStudiedAt||new Date())}" max="${bangkokDay()}"></label><div class="paper-dialog-actions"><button value="save">บันทึกวันที่</button><button value="cancel" formnovalidate>ยกเลิก</button></div>${note.replayStudiedAt?'<button value="clear" formnovalidate>เอาเครื่องหมายติวแล้วออก</button>':''}</form>`;
- document.body.append(d);const closed=new Promise(resolve=>d.onclose=resolve);d.showModal();await closed;
- const day=d.returnValue==='save'?d.querySelector('input').value:d.returnValue==='clear'?'':null;d.remove();return day;
-}
-// Store the status in the existing persisted title so older devices preserve it.
+// Keep the cancellation marker in the persisted title for older clients.
 export const isCancelledClass=n=>/ · ยกคลาส$/.test(String(n?.title||n?.text||''));
+const withClassStatus=(title,cancelled)=>String(title).replace(/ · ยกคลาส$/,'').slice(0,cancelled?150:160)+(cancelled?' · ยกคลาส':'');
+export function setClassStudyStatus(book,id,choice,day=''){
+ const note=book.notes.find(n=>n.id===id);
+ if(!note||!['cancelled','pending','studied'].includes(choice))throw Error('สถานะคาบเรียนไม่ถูกต้อง');
+ if(choice==='cancelled'&&noteSource(note)!=='classroom')throw Error('ยกคลาสใช้กับโน้ตห้องเรียนเท่านั้น');
+ if(choice==='studied')setReplayDate(note,day);
+ else if(choice==='pending')setReplayDate(note,'');
+ // Preserve any past replay date when marking a cancellation; it is hidden
+ // until the user explicitly changes to one of the other states.
+ const cancelled=choice==='cancelled';
+ if(isCancelledClass(note)!==cancelled){
+  note.title=withClassStatus(note.title,cancelled);
+  for(const master of book.notes.filter(n=>isCourseNotebook(n))){
+   const heading=sessionSections(master.paper).find(h=>h.id==='lesson-section-source-'+id);
+   if(heading){heading.text=withClassStatus(heading.text,cancelled);master.updatedAt=new Date().toISOString();}
+  }
+  note.updatedAt=new Date().toISOString();
+ }
+ return note;
+}
+async function chooseReplayDate(note){
+ const d=document.createElement('dialog');d.className='paper-sheet-dialog';d.setAttribute('aria-label','สถานะคาบเรียน');
+ d.innerHTML=`<form method="dialog"><h2>สถานะคาบเรียน</h2><p>${e(note.title)}</p><label>วันที่ติวย้อนหลังจริง<input name="day" type="date" required value="${bangkokDay(note.replayStudiedAt||new Date())}" max="${bangkokDay()}"></label><div class="paper-dialog-actions"><button value="save">ติวย้อนหลังแล้ว · บันทึกวันที่</button><button value="clear" formnovalidate>ยังไม่ติวย้อนหลัง</button>${noteSource(note)==='classroom'?'<button value="cancelled" formnovalidate>ยกคลาส</button>':''}<button value="cancel" formnovalidate>ยกเลิก</button></div></form>`;
+ document.body.append(d);const closed=new Promise(resolve=>d.onclose=resolve);d.showModal();await closed;
+ const result=d.returnValue==='save'?{choice:'studied',day:d.querySelector('input').value}:d.returnValue==='clear'?{choice:'pending'}:d.returnValue==='cancelled'?{choice:'cancelled'}:null;
+ d.remove();return result;
+}
 const sessionTone=n=>noteSession(n)?(noteSession(n)-1)%6+1:0;
 function notebookCard(n,book){
  const linked=isLinkedSource(book,n),sections=isCourseNotebook(n)?sessionSections(n.paper):[];
@@ -57,7 +78,7 @@ function notebookCard(n,book){
   +(linked?'<small>↪ เปิดตำแหน่งในสมุดหลัก · ต้นฉบับเก็บสำรอง</small>':'')
   +(sections.length?'<details><summary>เปิดแต่ละครั้งเรียน</summary>'+sections.map(s=>'<a class="text-link" style="display:block;padding:6px 0" href="#note/'+e(n.id)+'~'+e(s.id)+'">'+e(s.text)+'</a>').join('')+'</details>':'')
   +(linked?'':'<small>แก้ไข '+stamps(n.updatedAt)+' · '+(n.paper?n.paper.pages.length+' หน้า · ':'')+referencedImages({notes:[n]}).length+' รูป</small>')
-  +(isCancelledClass(n)?'':'<button type="button" class="note-card-edit '+(n.replayStudiedAt?'replay-done':'replay-pending')+'" style="min-height:44px" aria-haspopup="dialog" data-action="nb-replay-studied" data-id="'+n.id+'">'+(n.replayStudiedAt?'☑ ติวย้อนหลังแล้ว · '+studyDateLabel(n.replayStudiedAt):'☐ ยังไม่ติวย้อนหลัง')+'</button>')
+  +'<button type="button" class="note-card-edit '+(isCancelledClass(n)?'replay-cancelled':n.replayStudiedAt?'replay-done':'replay-pending')+'" style="min-height:44px" aria-haspopup="dialog" data-action="nb-replay-studied" data-id="'+n.id+'">'+(isCancelledClass(n)?'⊘ ยกคลาส':n.replayStudiedAt?'☑ ติวย้อนหลังแล้ว · '+studyDateLabel(n.replayStudiedAt):'☐ ยังไม่ติวย้อนหลัง')+'</button>'
   +(protectsNote(book,n)?'':'<button class="note-card-edit" data-action="nb-classify" data-id="'+n.id+'" aria-label="เปลี่ยนประเภท '+e(n.title)+'">แก้วิชา / ครั้งที่</button>')+'</article>';
 }
 export function noteCards(items,book={notes:items}){
@@ -92,18 +113,17 @@ export function sessionDetails(id,session,cancelled=false){
 async function noteDetails(chosenCourse,chosenSource,note,progress,book){
  const d=document.createElement('dialog');d.className='paper-sheet-dialog';
  const initial=courses.find(c=>c.id===chosenCourse),enrolled=!initial||isEnrolled(progress,initial);
- d.innerHTML=`<form method="dialog"><h2>${note?'แก้ไขรายละเอียดโน้ต':'สร้างโน้ต'}</h2><label>แสดงวิชา<select name="group"><option value="yes">ลงทะเบียนแล้ว</option><option value="no">ยังไม่ลงทะเบียน</option></select></label><label>วิชา<select required name="course"></select></label><label>ครั้งที่เรียน<input name="session" type="number" required min="1" max="999" step="1" inputmode="numeric"></label><output aria-live="polite"></output><label>ประเภทโน้ต<select name="source">${sourceChoices(chosenSource)}</select></label><label>สถานะคาบเรียน<select name="classStatus"><option value="normal">เรียนตามปกติ</option><option value="cancelled">ยกคลาส (นับครั้งเรียนต่อ)</option></select></label><div class="paper-dialog-actions"><button value="save">${note?'บันทึก':'สร้างโน้ต'}</button><button value="cancel" formnovalidate>ยกเลิก</button></div></form>`;
+ d.innerHTML=`<form method="dialog"><h2>${note?'แก้ไขรายละเอียดโน้ต':'สร้างโน้ต'}</h2><label>แสดงวิชา<select name="group"><option value="yes">ลงทะเบียนแล้ว</option><option value="no">ยังไม่ลงทะเบียน</option></select></label><label>วิชา<select required name="course"></select></label><label>ครั้งที่เรียน<input name="session" type="number" required min="1" max="999" step="1" inputmode="numeric"></label><output aria-live="polite"></output><label>ประเภทโน้ต<select name="source">${sourceChoices(chosenSource)}</select></label><div class="paper-dialog-actions"><button value="save">${note?'บันทึก':'สร้างโน้ต'}</button><button value="cancel" formnovalidate>ยกเลิก</button></div></form>`;
  const form=d.querySelector('form'),f=form.elements,preview=d.querySelector('output');
- f.group.value=enrolled?'yes':'no';f.classStatus.value=isCancelledClass(note)?'cancelled':'normal';
- function statusChanged(){f.classStatus.disabled=f.source.value!=='classroom';showTitle();}
- function showTitle(){preview.textContent=sessionDetails(f.course.value,Number(f.session.value),f.source.value==='classroom'&&f.classStatus.value==='cancelled')?.title||'';}
+ f.group.value=enrolled?'yes':'no';
+ function showTitle(){preview.textContent=sessionDetails(f.course.value,Number(f.session.value),f.source.value==='classroom'&&isCancelledClass(note))?.title||'';}
  function suggest(){const combined=courseBookFor(book,f.course.value);f.session.value=note?.session||Math.min(999,1+Math.max(0,...book.notes.filter(n=>n.course===f.course.value&&!isCourseNotebook(n)).map(noteSession),...sessionSections(combined?.paper).map(sectionNumber)));showTitle();}
  function list(preselect){const choices=noteCourseChoices(progress,f.group.value==='yes');
  f.course.innerHTML='<option value="">เลือกวิชา</option>'+choices.map(c=>`<option value="${e(c.id)}">${e(c.id)} · ${e(c.title)}</option>`).join('');
  f.course.value=choices.some(c=>c.id===preselect)?preselect:'';suggest();}
- list(chosenCourse);f.group.onchange=()=>list('');f.course.onchange=suggest;f.session.oninput=showTitle;f.classStatus.onchange=showTitle;f.source.onchange=statusChanged;statusChanged();
+ list(chosenCourse);f.group.onchange=()=>list('');f.course.onchange=suggest;f.session.oninput=showTitle;f.source.onchange=showTitle;showTitle();
  document.body.append(d);const closed=new Promise(resolve=>d.onclose=resolve);d.showModal();await closed;
- const details=sessionDetails(f.course.value,Number(f.session.value),f.source.value==='classroom'&&f.classStatus.value==='cancelled');d.remove();
+ const details=sessionDetails(f.course.value,Number(f.session.value),f.source.value==='classroom'&&isCancelledClass(note));d.remove();
  return d.returnValue==='save'&&details?{...details,source:f.source.value}:null;
 }
 export async function notebookAction(action,data,space,progress,render,toast){
@@ -156,11 +176,10 @@ export async function notebookAction(action,data,space,progress,render,toast){
    return;
   }
   if(action==='nb-replay-studied'&&n){
-   if(isCancelledClass(n))throw Error('คาบนี้ยกคลาส ไม่มีการติวย้อนหลัง');
-   const day=await chooseReplayDate(n);if(day===null)return;
+   const status=await chooseReplayDate(n);if(!status)return;
    const next=structuredClone(space.notebook()),note=next.notes.find(item=>item.id===n.id);
-   if(!note||note.replayStudiedAt!==n.replayStudiedAt)throw Error('โน้ตเปลี่ยนแล้ว กรุณาเลือกวันที่อีกครั้ง');
-   setReplayDate(note,day);
+   if(!note||note.replayStudiedAt!==n.replayStudiedAt||note.title!==n.title||noteSource(note)!==noteSource(n))throw Error('โน้ตเปลี่ยนแล้ว กรุณาเลือกสถานะอีกครั้ง');
+   setClassStudyStatus(next,n.id,status.choice,status.day);
    space.saveNotebook(next);render(true);await space.flush();return;
   }
   if(action==='nb-classify'&&n){
